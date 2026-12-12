@@ -155,7 +155,8 @@ enum Tool: String, CaseIterable {
                 + "time of each cell and what was said. Use it when something moves, happens between keyframes, or a mark is unclear."
         case .inspectReport:
             "Return a Screenme Report for AI: summary.md and the contact sheet, or with json true its report.json manifest "
-                + "(keyframes with crops, every word with its time, events, marks and the windows timeline)."
+                + "(keyframes with crops and the text read from each frame in screenText, every word with its time, events, marks "
+                + "and the windows timeline)."
         case .getSettings:
             "Return Screenme's settings as JSON: each with its key, value, default, type, allowed options and description. "
                 + "key returns one setting."

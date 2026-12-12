@@ -8,7 +8,8 @@ A personal, native macOS capture tool for Mario, open source, grown in layers an
 ## Now
 | Initiative | Track | Phase | Bet in one line | Folder |
 |------------|-------|-------|-----------------|--------|
-| Capture core: hotkey, area/window capture, Quick Access | product | 2 — Define | — | `initiatives/capture-core/` |
+| Capture core: hotkey, area/window capture, Quick Access (paused) | product | 2 — Define | — | `initiatives/capture-core/` |
+| On-screen text per keyframe in the Report for AI | change | 6 — Ship | Each keyframe of a Report for AI carries the text visible on screen at that moment, so Claude reads errors and values as text instead of from a picture. | `initiatives/report-keyframe-text/` |
 
 ## Next
 | Initiative | Why next | What must be true first |

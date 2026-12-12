@@ -1,0 +1,285 @@
+{
+  "schema": 2,
+  "slug": "report-keyframe-text",
+  "title": "On-screen text per keyframe in the Report for AI",
+  "mode": "lite",
+  "track": "change",
+  "status": "open",
+  "current_phase": 6,
+  "cycle": 1,
+  "created_at": "2026-12-11T17:27:49.478Z",
+  "updated_at": "2026-12-12T13:22:30.867Z",
+  "review_due": null,
+  "phases": {
+    "0": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-11T17:28:26.639Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "1": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-11T17:28:26.639Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "2": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-11T17:28:26.639Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "3": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-11T17:28:26.639Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "4": {
+      "status": "passed",
+      "artifact": "INITIATIVE.md → Spec",
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-12T13:13:31.284Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "4.2",
+            "4.11",
+            "4.12",
+            "4.18",
+            "4.19"
+          ],
+          "model": [
+            "4.1"
+          ]
+        },
+        "skipped": [
+          "4.3",
+          "4.4",
+          "4.5",
+          "4.6",
+          "4.7",
+          "4.8",
+          "4.9",
+          "4.10",
+          "4.13",
+          "4.14",
+          "4.15",
+          "4.16",
+          "4.17",
+          "4.20",
+          "4.21",
+          "4.22",
+          "4.23"
+        ],
+        "failed_conditions": [],
+        "overridden": false,
+        "accepted_by": "Mario",
+        "accepted_at": "2026-12-12T13:13:31.284Z"
+      }
+    },
+    "5": {
+      "status": "passed",
+      "artifact": "INITIATIVE.md → Plan",
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-12T13:22:30.867Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "5.6",
+            "5.13",
+            "5.18",
+            "5.1",
+            "5.4"
+          ],
+          "model": [
+            "5.7",
+            "5.19",
+            "5.20",
+            "5.2"
+          ]
+        },
+        "skipped": [
+          "5.8",
+          "5.9",
+          "5.12",
+          "5.14",
+          "5.15",
+          "5.16",
+          "5.17",
+          "5.10",
+          "5.11",
+          "5.3",
+          "5.5"
+        ],
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "6": {
+      "status": "in_progress",
+      "artifact": null,
+      "gate": null
+    },
+    "7": {
+      "status": "pending",
+      "artifact": null,
+      "gate": null
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-11T17:27:49.478Z",
+      "event": "track_set",
+      "track": "change",
+      "reason": "Solution fixed: run the existing on-device text recognition on each keyframe and write it into report.json and the summary; no choice between solutions left"
+    },
+    {
+      "at": "2026-12-11T17:28:26.639Z",
+      "event": "phase_covered",
+      "phase": 0,
+      "tags": [
+        "doc:user-2026-12-11-report-keyframe-text",
+        "code:Sources/Screenme/Utilities/TextRecognizer.swift",
+        "code:Sources/Screenme/Recording/AIReporter.swift"
+      ],
+      "m4": "Reuses the existing on-device TextRecognizer on each keyframe image and adds its output to report.json and the summary; one way to do it, no new user-facing behavior beyond more text in the report"
+    },
+    {
+      "at": "2026-12-11T17:28:26.639Z",
+      "event": "phase_covered",
+      "phase": 1,
+      "tags": [
+        "doc:user-2026-12-11-report-keyframe-text",
+        "code:Sources/Screenme/Utilities/TextRecognizer.swift",
+        "code:Sources/Screenme/Recording/AIReporter.swift"
+      ],
+      "m4": "Reuses the existing on-device TextRecognizer on each keyframe image and adds its output to report.json and the summary; one way to do it, no new user-facing behavior beyond more text in the report"
+    },
+    {
+      "at": "2026-12-11T17:28:26.639Z",
+      "event": "phase_covered",
+      "phase": 2,
+      "tags": [
+        "doc:user-2026-12-11-report-keyframe-text",
+        "code:Sources/Screenme/Utilities/TextRecognizer.swift",
+        "code:Sources/Screenme/Recording/AIReporter.swift"
+      ],
+      "m4": "Reuses the existing on-device TextRecognizer on each keyframe image and adds its output to report.json and the summary; one way to do it, no new user-facing behavior beyond more text in the report"
+    },
+    {
+      "at": "2026-12-11T17:28:26.639Z",
+      "event": "phase_covered",
+      "phase": 3,
+      "tags": [
+        "doc:user-2026-12-11-report-keyframe-text",
+        "code:Sources/Screenme/Utilities/TextRecognizer.swift",
+        "code:Sources/Screenme/Recording/AIReporter.swift"
+      ],
+      "m4": "Reuses the existing on-device TextRecognizer on each keyframe image and adds its output to report.json and the summary; one way to do it, no new user-facing behavior beyond more text in the report"
+    },
+    {
+      "at": "2026-12-12T13:13:31.284Z",
+      "event": "gate_passed",
+      "phase": 4,
+      "accepted_by": "Mario"
+    },
+    {
+      "at": "2026-12-12T13:22:30.867Z",
+      "event": "gate_passed",
+      "phase": 5
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "provenance": "bos-run-check",
+  "command": [
+    "xcodebuild",
+    "test",
+    "-project",
+    "Screenme.xcodeproj",
+    "-scheme",
+    "Screenme",
+    "-destination",
+    "platform=macOS",
+    "-derivedDataPath",
+    "build/test",
+    "-only-testing:ScreenmeTests",
+    "-only-testing:ScreenmeCLITests"
+  ],
+  "cwd": ".",
+  "started_at": "2026-12-12T12:25:53.377Z",
+  "finished_at": "2026-12-12T12:26:51.660Z",
+  "exit_code": 0,
+  "signal": null,
+  "output_file": ".builderos/initiatives/report-keyframe-text/evidence/runs/baseline-unit-tests-2026-12-12T12-25-53-377Z.log",
+  "output_sha256": "28a1f51b0eb44c9fdcc325c0aaa02d3e6fa6c611f0dc8f5513d188c61a694e08"
+}

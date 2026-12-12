@@ -68,6 +68,8 @@ struct ReportManifest: Codable, Equatable {
         /// What was said while it was on screen.
         var text: String
         var events: [KeyframeEvent]
+        /// The text read from the frame, absent when it has none. Older reports never have it.
+        var screenText: String? = nil
     }
 
     struct Segment: Codable, Equatable {

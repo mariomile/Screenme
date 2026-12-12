@@ -4,11 +4,11 @@ import Vision
 
 /// On-device text recognition with Vision, plus QR and barcode payloads.
 enum TextRecognizer {
-    /// Recognized text in reading order. Honors `Pref.ocrKeepLineBreaks` and `Pref.ocrDetectQR`.
-    /// When the selection is mostly a QR or barcode, returns just its payload.
+    /// Recognized text in reading order. Honors `Pref.ocrKeepLineBreaks` unless `keepLineBreaks` is given, and
+    /// `Pref.ocrDetectQR`. When the selection is mostly a QR or barcode, returns just its payload.
     /// `priority` is lower for work nobody waits for, like indexing History.
-    static func recognize(_ image: CGImage, priority: TaskPriority = .userInitiated) async throws -> String {
-        let keepLineBreaks = Prefs[Pref.ocrKeepLineBreaks]
+    static func recognize(_ image: CGImage, priority: TaskPriority = .userInitiated, keepLineBreaks: Bool? = nil) async throws -> String {
+        let keepLineBreaks = keepLineBreaks ?? Prefs[Pref.ocrKeepLineBreaks]
         let detectCodes = Prefs[Pref.ocrDetectQR]
         let language = Prefs[Pref.ocrLanguage]
         return try await Task.detached(priority: priority) {

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "provenance": "bos-run-check",
+  "command": [
+    "/usr/bin/time",
+    "-p",
+    "screenme",
+    "report",
+    "/Users/mariomiletta/Library/Application Support/Screenme/Captures/Screenme 2026-12-12 at 14.15.51.mp4"
+  ],
+  "cwd": ".",
+  "started_at": "2026-12-12T13:17:57.383Z",
+  "finished_at": "2026-12-12T13:17:58.033Z",
+  "exit_code": 0,
+  "signal": null,
+  "output_file": ".builderos/initiatives/report-keyframe-text/evidence/runs/report-time-after-2026-12-12T13-17-57-383Z.log",
+  "output_sha256": "14e150f8187862fc309a7ebdcfb38cba4a9ac193a84e24f741a51a7a2baaebf9"
+}

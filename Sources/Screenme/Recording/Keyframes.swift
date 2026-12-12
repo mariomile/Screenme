@@ -16,6 +16,8 @@ struct Keyframe: Equatable {
     var events: [Int] = []
     /// The part of the recorded area the frame is cut to, nil when it stays whole.
     var crop: AutoCrop.Crop? = nil
+    /// The text read from the frame the report writes (cut to the crop when there is one), nil when it has none.
+    var screenText: String? = nil
 }
 
 /// A small picture of the video at one time: grayscale, about 64 pixels wide, with its perceptual hash.

@@ -104,7 +104,8 @@ enum AIReporter {
             video: AIReport.Environment.Video(width: Int(abs(natural.width)), height: Int(abs(natural.height)), duration: duration),
             // Whole seconds, as report.json keeps it.
             date: Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.rounded(.down)))
-        let report = AIReport(folder: building, environment: environment, narration: said, recording: events, keyframes: keyframes)
+        var report = AIReport(folder: building, environment: environment, narration: said, recording: events, keyframes: keyframes)
+        let hideSensitive = Prefs[Pref.hideSensitiveWhenSharing]
 
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
@@ -129,6 +130,7 @@ enum AIReporter {
                 }
             }
             try frame.writePNG(to: building.appendingPathComponent(ReportLayout.frame(index)))
+            report.keyframes[index].screenText = await screenText(of: frame, hideSensitive: hideSensitive)
             cells.append(ContactSheet.Cell(image: ContactSheet.thumbnail(frame), number: index + 1, time: keyframe.time,
                                            caption: report.caption(index)))
             progress(0.75 + 0.2 * Double(index + 1) / Double(report.keyframes.count))
@@ -142,6 +144,15 @@ enum AIReporter {
 
         try report.manifest.json().write(to: building.appendingPathComponent(ReportLayout.manifest))
         return report
+    }
+
+    /// The text on a keyframe's frame, one line per line on screen, masked like Copy for AI when `hideSensitive` is on.
+    /// Nil when there is none or it could not be read: a frame without text never stops the report.
+    static func screenText(of frame: CGImage, hideSensitive: Bool,
+                           read: (CGImage) async throws -> String = { try await TextRecognizer.recognize($0, priority: .utility, keepLineBreaks: true) })
+        async -> String? {
+        guard let text = try? await read(frame).trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return hideSensitive ? SensitiveInfo.mask(text).text : text
     }
 
     /// Moves the report built in `building` to `name` in `parent`, or `name 2`, `name 3`… when that is taken, writing

@@ -508,6 +508,14 @@ final class ReportBundleTests: XCTestCase {
     }
 
     /// The tool reads report.json with the type the app writes it with: every field comes back.
+    func testOldReportWithoutScreenTextDecodes() throws {
+        let data = try Self.manifest.json()
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("screenText"), "written as a report from before the field")
+        let decoded = try ReportManifest.decode(data)
+        XCTAssertEqual(decoded, Self.manifest)
+        XCTAssertNil(decoded.keyframes[0].screenText)
+    }
+
     func testTheManifestTheAppWritesIsTheOneTheToolReads() throws {
         let url = try Self.writeReport(in: folder, name: "Report 1", video: false, made: Date())
         XCTAssertEqual(try ReportBundle(url).manifest, Self.manifest)
