@@ -28,6 +28,30 @@ final class CaptureUITests: ScreenmeUITestCase {
         XCTAssertEqual(pixelSize(again), pixelSize(file))
     }
 
+    /// Capture Previous Area draws in place like a picked area, and needs no pointer. Nothing reaches the clipboard
+    /// until Return, and the app takes the next capture afterwards.
+    func testAnAreaIsDrawnOnInPlaceAndReturnCopiesIt() {
+        launch()
+        run("capture-area", area: CGRect(x: 300, y: 300, width: 400, height: 250))
+        waitForCaptures(1)
+        NSPasteboard.general.clearContents()
+
+        run("capture-previous-area")
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the drawing toolbar should show")
+        waitForCaptures(2)
+        XCTAssertNil(NSPasteboard.general.availableType(from: [.png, .tiff]), "nothing is copied before Done")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(eventually { NSPasteboard.general.availableType(from: [.png, .tiff]) != nil })
+        XCTAssertTrue(eventually { !done.exists })
+
+        run("capture-previous-area")
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(eventually { !done.exists })
+        waitForCaptures(3)
+    }
+
     func testEscapeCancelsTheSelection() {
         launch()
         let before = app.windows.count + app.dialogs.count

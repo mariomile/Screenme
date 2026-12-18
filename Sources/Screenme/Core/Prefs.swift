@@ -50,6 +50,8 @@ enum Pref {
     static let afterShotCopy = PrefKey(name: "afterShotCopy", defaultValue: true)
     static let afterShotSave = PrefKey(name: "afterShotSave", defaultValue: false)
     static let afterShotOpenEditor = PrefKey(name: "afterShotOpenEditor", defaultValue: false)
+    /// After an area capture: draw on it where it was, before the rest.
+    static let afterAreaDraw = PrefKey(name: "afterAreaDraw", defaultValue: true)
     static let afterShotPin = PrefKey(name: "afterShotPin", defaultValue: false)
 
     // After a recording

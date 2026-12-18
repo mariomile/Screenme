@@ -317,6 +317,8 @@ struct AfterCaptureSection: View {
 
     var body: some View {
         Section {
+            PrefToggle("Draw on area captures right away", Pref.afterAreaDraw,
+                       help: "Keeps the area where it was with the drawing tools under it. Return copies it and runs the rest.")
             PrefToggle("Show Quick Access", Pref.afterShotQuickAccess)
             PrefToggle("Copy to clipboard", Pref.afterShotCopy)
             PrefToggle("Save to folder", Pref.afterShotSave)
@@ -326,7 +328,7 @@ struct AfterCaptureSection: View {
             Text(title)
         } footer: {
             if showsFooter {
-                Text("Pick any combination. Copy puts the image on the clipboard, Save puts a file in your save folder (Settings > General). With Open in editor on, the editor opens instead of Quick Access.")
+                Text("Pick any combination. Copy puts the image on the clipboard, Save puts a file in your save folder (Settings > General). With Open in editor on, the editor opens instead of Quick Access and of drawing on the area in place.")
             }
         }
     }

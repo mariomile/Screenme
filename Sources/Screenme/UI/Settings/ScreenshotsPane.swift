@@ -46,6 +46,14 @@ struct ScreenshotsPane: View {
                 PrefToggle("Close editor after copying", Pref.editorCloseAfterCopy, detail: "Copy also saves your edits to the screenshot and closes the editor.")
             }
 
+            Section {
+                ForEach(ToolChoice.all) { PrefToggle($0.title, Pref.showsTool($0)) }
+            } header: {
+                Text("Drawing tools")
+            } footer: {
+                Text("Tools you turn off leave the editor and the toolbar under an area capture, and their letter key stops working. An editor window already open changes when you reopen it.")
+            }
+
             Section("Sharing") {
                 PrefToggle("Hide sensitive info when sharing", Pref.hideSensitiveWhenSharing,
                            detail: "Pixelates emails, phone numbers, cards, IBANs, keys, IP addresses and faces in Copy for AI, Share and Upload & Copy Link, and replaces them with [redacted] in the copied text. The file itself is not changed.")

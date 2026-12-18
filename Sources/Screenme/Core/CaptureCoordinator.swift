@@ -65,15 +65,30 @@ final class CaptureCoordinator {
             defer { busy = false }
             do {
                 // A link's target replaces the picker, so there is nothing to repeat.
-                try await capture(action, target: target, repeating: repeating && target == nil)
+                if let shot = try await capture(action, target: target, repeating: repeating && target == nil) {
+                    try await deliver(shot)
+                }
             } catch {
                 report(error)
             }
         }
     }
 
-    /// `repeating`: an Area capture whose picker stays open for several shots.
-    private func capture(_ action: ShortcutAction, target: ActionLink.Target?, repeating: Bool = false) async throws {
+    /// A picture just taken, and what happens to it next.
+    private struct Shot {
+        let image: CGImage
+        /// The image's pixels per point.
+        let scale: CGFloat
+        /// Where the picture came from, for its notch cover, its context (Copy for AI) and drawing in place.
+        /// Nil for a scrolling capture, which is taller than what was on screen.
+        var target: CaptureTarget?
+        var plan: AfterCapture
+    }
+
+    /// Does `action`. A screenshot comes back for `perform` to deliver, so nothing hidden for it stays hidden meanwhile;
+    /// nil when the user cancelled and for the actions that finish here.
+    /// `repeating`: an Area capture whose picker stays open for several shots, each delivered as it is taken.
+    private func capture(_ action: ShortcutAction, target: ActionLink.Target?, repeating: Bool = false) async throws -> Shot? {
         var hidIcons = false
         if action.writesScreenshot, Prefs[Pref.hideDesktopIconsInShots] {
             hidIcons = await DesktopIcons.hideForCapture(settle: true)
@@ -82,44 +97,45 @@ final class CaptureCoordinator {
 
         switch action {
         case .allInOne, .pinLastCapture, .openHistory, .toggleDesktopIcons:
-            return // handled in `perform`
+            break // handled in `perform`
 
         case .captureArea:
             if repeating {
                 // Each shot goes through the normal after-capture flow; a failed one is a toast and the picker stays.
                 await SelectionOverlay.selectRepeatedly { [weak self] result in
-                    do { try await self?.finishScreenshot(result) } catch { self?.report(error) }
+                    guard let self else { return }
+                    do { try await deliver(shot(result)) } catch { report(error) }
                 }
-                return
+                return nil
             }
-            guard let result = try await select(.screenshot, target) else { return }
-            try await finishScreenshot(result)
+            guard let result = try await select(.screenshot, target) else { return nil }
+            return try await shot(result, drawable: target == nil)
 
         case .captureWindow:
-            guard let result = try await select(.window, target) else { return }
-            try await finishScreenshot(result)
+            guard let result = try await select(.window, target) else { return nil }
+            return try await shot(result)
 
         case .captureFullscreen:
-            try await finishScreenshot(SelectionResult(target: .display(.underMouse), frozenImage: nil))
+            return try await shot(SelectionResult(target: .display(.underMouse), frozenImage: nil))
 
         case .capturePreviousArea:
             guard let previousArea else { throw ScreenmeError.nothingToCapture }
-            try await finishScreenshot(SelectionResult(target: previousArea, frozenImage: nil))
+            return try await shot(SelectionResult(target: previousArea, frozenImage: nil), drawable: true)
 
         case .selfTimer:
-            guard let result = try await select(.screenshot, target) else { return }
+            guard let result = try await select(.screenshot, target) else { return nil }
             // Clicks go through the ring: the user may be opening the menu or hover state to capture.
             guard await Countdown.run(seconds: Prefs[Pref.selfTimerSeconds], around: result.target.cocoaFrame,
-                                      cancelsOnClick: false) else { return }
-            try await finishScreenshot(SelectionResult(target: result.target, frozenImage: nil))
+                                      cancelsOnClick: false) else { return nil }
+            return try await shot(SelectionResult(target: result.target, frozenImage: nil))
 
         case .captureText:
-            guard let recognized = try await recognizedText(target) else { return }
+            guard let recognized = try await recognizedText(target) else { return nil }
             Clipboard.copyText(recognized.text)
             Toast.show("Text copied", symbol: "doc.on.clipboard")
 
         case .translateText:
-            guard let recognized = try await recognizedText(target) else { return }
+            guard let recognized = try await recognizedText(target) else { return nil }
             try await TranslationPanel.translateAndShow(recognized.text, near: recognized.area)
 
         case .pickColor:
@@ -129,14 +145,15 @@ final class CaptureCoordinator {
             try await MeasureOverlay.run()
 
         case .scrollingCapture:
-            guard let result = try await select(.scrolling, target) else { return }
-            guard let image = try await ScrollingCapture.run(result.target) else { return }
-            try await deliver(image, scale: result.target.pixelScale)
+            guard let result = try await select(.scrolling, target) else { return nil }
+            guard let image = try await ScrollingCapture.run(result.target) else { return nil }
+            return Shot(image: image, scale: result.target.pixelScale, plan: .plan(for: .image))
 
         case .recordScreen:
-            guard let result = try await select(.recording, target) else { return }
+            guard let result = try await select(.recording, target) else { return nil }
             try await RecordingController.shared.start(result.target, usingSavedSettings: target != nil)
         }
+        return nil
     }
 
     /// What the user picks in the overlay, or what a link names.
@@ -159,9 +176,11 @@ final class CaptureCoordinator {
 
     // MARK: Screenshots
 
-    private func finishScreenshot(_ result: SelectionResult) async throws {
+    /// Takes the picture of what was picked. `drawable`: the user is there to draw on it; `deliver` does so for an area.
+    private func shot(_ result: SelectionResult, drawable: Bool = false) async throws -> Shot {
         if case .area = result.target { previousArea = result.target }
-        try await deliver(try await image(for: result), scale: result.target.pixelScale, from: result.target)
+        return Shot(image: try await image(for: result), scale: result.target.pixelScale, target: result.target,
+                    plan: .plan(for: .image, drawable: drawable))
     }
 
     /// The frozen picture when the picker had one, otherwise a fresh capture.
@@ -170,25 +189,39 @@ final class CaptureCoordinator {
         return try await Capturer.screenshot(result.target)
     }
 
-    /// Writes an image capture and runs the after-capture actions. The notch cover, the watermark and the encoding
-    /// run off the main thread; meanwhile a Quick Access card already shows `image` from memory and waits for the file.
-    /// `scale`: the image's pixels per point. `target`: where the picture came from, for its notch cover and its context (Copy for AI).
-    /// `quietly`: only written and added to History, as for an agent's capture: nothing opens, nothing is copied.
+    /// Writes the capture, adds it to History and follows its plan. The notch cover, the watermark and the encoding
+    /// run off the main thread; meanwhile a Quick Access card already shows the picture from memory and waits for the file.
     @discardableResult
-    func deliver(_ image: CGImage, scale: CGFloat, from target: CaptureTarget? = nil, quietly: Bool = false) async throws -> CaptureItem {
+    private func deliver(_ shot: Shot) async throws -> CaptureItem {
         let item = CaptureItem(url: Storage.newURL(extension: Prefs[Pref.imageFormat].fileExtension), kind: .image)
-        if let target { CaptureContexts.record(CaptureContexts.context(of: target), for: item.url) }
-        let cover = target.flatMap(Notch.cover(for:))
+        if let target = shot.target { CaptureContexts.record(CaptureContexts.context(of: target), for: item.url) }
+        let cover = shot.target.flatMap(Notch.cover(for:))
         Sounds.shutter()
-        let file = Task.detached(priority: .userInitiated) {
-            try Storage.write(Watermark.applied(to: cover?.applied(to: image) ?? image), to: item.url, scale: scale)
+        let picture = Task.detached(priority: .userInitiated) { [image = shot.image] in
+            Watermark.applied(to: cover?.applied(to: image) ?? image)
+        }
+        let written = Task.detached(priority: .userInitiated) { [scale = shot.scale] in
+            try Storage.write(await picture.value, to: item.url, scale: scale)
+        }
+        let file = Task {
+            try await written.value
+            record(item)
             return item.url
         }
-        if quietly {
-            _ = try await file.value
-            record(item)
+
+        var plan = shot.plan
+        if plan.drawFirst, case .area(let area, let screen) = shot.target {
+            switch await AreaMarkup.run(item, picture: await picture.value, scale: shot.scale, area: area, screen: screen, file: file) {
+            case .done(let copied): plan.copy = !copied
+            case .closed: plan = AfterCapture()
+            case .edit(let controller):
+                AnnotationEditor.open(controller)
+                plan = AfterCapture()
+            }
+            // The card shows what was drawn, from the file.
+            try await afterCapture(item, plan, file: file)
         } else {
-            try await afterCapture(item, preview: image, file: file)
+            try await afterCapture(item, plan, preview: shot.image, file: file)
         }
         return item
     }
@@ -205,7 +238,8 @@ final class CaptureCoordinator {
         defer { busy = false }
         guard let item = await RecordingController.shared.stop() else { return nil }
         // The file is complete: nothing is left to wait for or to fail.
-        if quietly { record(item) } else { try? await afterCapture(item, file: Task { item.url }) }
+        record(item)
+        if !quietly { try? await afterCapture(item, .plan(for: item.kind), file: Task { item.url }) }
         // Outside the busy window: transcribing can take a while, and a new capture need not wait for it.
         if reportForAI, CaptureAction.reportForAI.isAvailable(for: item.kind) {
             Task { await CaptureAction.reportForAI.perform(item) }
@@ -233,10 +267,11 @@ final class CaptureCoordinator {
             guard let image = try await ScrollingCapture.run(resolved, forAgent: true) else {
                 throw AgentError("The scrolling capture was cancelled")
             }
-            return try await deliver(image, scale: resolved.pixelScale, quietly: true)
+            return try await deliver(Shot(image: image, scale: resolved.pixelScale, plan: AfterCapture()))
         }
         if case .area = resolved { previousArea = resolved }
-        return try await deliver(try await Capturer.screenshot(resolved), scale: resolved.pixelScale, from: resolved, quietly: true)
+        return try await deliver(Shot(image: try await Capturer.screenshot(resolved), scale: resolved.pixelScale, target: resolved,
+                                      plan: AfterCapture()))
     }
 
     /// Starts a recording with the saved recording settings, without the pre-record bar.
@@ -274,13 +309,11 @@ final class CaptureCoordinator {
         CaptureHistory.shared.add(item)
     }
 
-    /// Runs the user's after-capture actions on a new capture. A Quick Access card shows at once, from `preview` while
+    /// Runs `plan` on a new capture. A Quick Access card shows at once, from `preview` while
     /// `file` is still being written; everything else waits for the file, and nothing happens when writing it fails.
-    private func afterCapture(_ item: CaptureItem, preview: CGImage? = nil, file: Task<URL, Error>) async throws {
-        let plan = AfterCapture.plan(for: item.kind)
+    private func afterCapture(_ item: CaptureItem, _ plan: AfterCapture, preview: CGImage? = nil, file: Task<URL, Error>) async throws {
         if plan.presentation == .quickAccess { QuickAccess.shared.show(item, preview: preview, file: file) }
         _ = try await file.value
-        record(item)
         if plan.copy { Clipboard.copy(item) }
         if plan.save { _ = try? Storage.save(item.url) }
         if plan.pin { PinWindow.pin(item) }
@@ -302,19 +335,24 @@ final class CaptureCoordinator {
 }
 
 /// What happens to a new capture, from the after-capture settings: the file actions, then where it opens.
+/// Empty, it is only written and added to History, as for an agent's capture.
 struct AfterCapture: Equatable {
     enum Presentation { case editor, quickAccess, none }
 
+    /// An area is drawn on in place first; the rest runs when the user is done, and always copies.
+    var drawFirst = false
     var copy = false
     var save = false
     var pin = false
     var presentation = Presentation.none
 
     /// The editor opens instead of Quick Access. GIFs have no editor, so a GIF recording falls back to Quick Access.
-    static func plan(for kind: CaptureItem.Kind) -> AfterCapture {
+    /// `drawable`: an area the user just picked. The editor has the same tools, so drawing in place gives way to it.
+    static func plan(for kind: CaptureItem.Kind, drawable: Bool = false) -> AfterCapture {
         switch kind {
         case .image:
-            AfterCapture(copy: Prefs[Pref.afterShotCopy], save: Prefs[Pref.afterShotSave], pin: Prefs[Pref.afterShotPin],
+            AfterCapture(drawFirst: drawable && Prefs[Pref.afterAreaDraw] && !Prefs[Pref.afterShotOpenEditor],
+                         copy: Prefs[Pref.afterShotCopy], save: Prefs[Pref.afterShotSave], pin: Prefs[Pref.afterShotPin],
                          presentation: Prefs[Pref.afterShotOpenEditor] ? .editor : Prefs[Pref.afterShotQuickAccess] ? .quickAccess : .none)
         case .video, .gif:
             AfterCapture(copy: Prefs[Pref.afterRecordingCopy], save: Prefs[Pref.afterRecordingSave],

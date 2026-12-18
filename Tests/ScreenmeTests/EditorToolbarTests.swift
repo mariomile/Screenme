@@ -54,4 +54,29 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         XCTAssertEqual(visible.intersection(["leading", "tools", "trailing"]), ["leading", "tools", "trailing"],
                        "At \(width) points the toolbar shows only \(visible.sorted())")
     }
+
+    /// A tool switched off in Settings has no button in either toolbar (both show `visibleGroups`), and its letter does nothing.
+    @MainActor
+    func testAHiddenToolLeavesTheToolbarsAndItsKey() throws {
+        XCTAssertEqual(Set(ToolChoice.all), Set([.select, .crop] + ToolKind.allCases.map { .draw($0) }))
+        XCTAssertEqual(ToolChoice.visible, ToolChoice.all)
+        for tool in [ToolChoice.draw(.blur), .crop] { Prefs[Pref.showsTool(tool)] = false }
+        XCTAssertEqual(ToolChoice.visible, ToolChoice.all.filter { $0 != .draw(.blur) && $0 != .crop })
+        XCTAssertFalse(ToolChoice.visibleGroups.contains([]), "an empty group would leave a stray divider")
+
+        let image = try XCTUnwrap(CGImage.drawn(width: 40, height: 30, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) { _ in })
+        let c = EditorController(item: CaptureItem(url: URL(fileURLWithPath: "/tmp/editor-test.png"), kind: .image),
+                                 source: ImageSource(image: image, unit: 1))
+        let canvas = CanvasView(controller: c)
+        func press(_ key: String) throws {
+            canvas.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                                context: nil, characters: key, charactersIgnoringModifiers: key,
+                                                                isARepeat: false, keyCode: 200)))
+        }
+        try press("b")
+        XCTAssertEqual(c.mode, .select)
+        try press("p")
+        XCTAssertEqual(c.mode, .draw(.pen))
+        XCTAssertEqual(Prefs[Pref.editorLastTool], .pen, "the next area capture starts on it")
+    }
 }

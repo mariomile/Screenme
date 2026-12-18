@@ -1,0 +1,254 @@
+{
+  "schema": 2,
+  "slug": "area-markup",
+  "title": "Draw on an area capture in place",
+  "mode": "lite",
+  "track": "change",
+  "status": "open",
+  "current_phase": 5,
+  "cycle": 1,
+  "created_at": "2026-12-18T13:43:16.758Z",
+  "updated_at": "2026-12-18T14:19:05.723Z",
+  "review_due": null,
+  "phases": {
+    "0": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-18T14:16:01.594Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "1": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-18T14:16:01.594Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "2": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-18T14:16:01.594Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "3": {
+      "status": "covered",
+      "artifact": null,
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-18T14:16:01.594Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "M.1",
+            "M.2",
+            "M.3"
+          ],
+          "model": [
+            "M.4"
+          ]
+        },
+        "failed_conditions": [],
+        "overridden": false
+      }
+    },
+    "4": {
+      "status": "passed",
+      "artifact": "INITIATIVE.md → Spec",
+      "gate": {
+        "passed": true,
+        "checked_at": "2026-12-18T14:19:05.723Z",
+        "bos_version": "3.11.0",
+        "checked_by": {
+          "script": [
+            "E.1",
+            "E.2",
+            "E.3",
+            "E.4",
+            "E.5",
+            "4.2",
+            "4.3",
+            "4.5",
+            "4.9",
+            "4.11",
+            "4.20"
+          ],
+          "model": [
+            "4.1"
+          ]
+        },
+        "skipped": [
+          "4.4",
+          "4.6",
+          "4.7",
+          "4.8",
+          "4.10",
+          "4.12",
+          "4.13",
+          "4.14",
+          "4.15",
+          "4.16",
+          "4.17",
+          "4.18",
+          "4.19",
+          "4.21",
+          "4.22",
+          "4.23"
+        ],
+        "failed_conditions": [],
+        "overridden": false,
+        "accepted_by": "Mario: \"Accetto, procedi\"",
+        "accepted_at": "2026-12-18T14:19:05.723Z"
+      }
+    },
+    "5": {
+      "status": "in_progress",
+      "artifact": null,
+      "gate": null
+    },
+    "6": {
+      "status": "pending",
+      "artifact": null,
+      "gate": null
+    },
+    "7": {
+      "status": "pending",
+      "artifact": null,
+      "gate": null
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-18T13:43:16.758Z",
+      "event": "track_set",
+      "track": "change",
+      "reason": "not stated"
+    },
+    {
+      "at": "2026-12-18T14:16:01.438Z",
+      "event": "claimed",
+      "by": "Mario"
+    },
+    {
+      "at": "2026-12-18T14:16:01.594Z",
+      "event": "phase_covered",
+      "phase": 0,
+      "tags": [
+        "doc:user-2026-12-18-area-markup",
+        "code:Sources/Screenme/Editor/CanvasView.swift",
+        "code:Sources/Screenme/Editor/EditorViews.swift",
+        "code:Sources/Screenme/Core/CaptureCoordinator.swift"
+      ],
+      "m4": "Mario named the behavior exactly and reuses the editor's canvas and tools"
+    },
+    {
+      "at": "2026-12-18T14:16:01.594Z",
+      "event": "phase_covered",
+      "phase": 1,
+      "tags": [
+        "doc:user-2026-12-18-area-markup",
+        "code:Sources/Screenme/Editor/CanvasView.swift",
+        "code:Sources/Screenme/Editor/EditorViews.swift",
+        "code:Sources/Screenme/Core/CaptureCoordinator.swift"
+      ],
+      "m4": "Mario named the behavior exactly and reuses the editor's canvas and tools"
+    },
+    {
+      "at": "2026-12-18T14:16:01.594Z",
+      "event": "phase_covered",
+      "phase": 2,
+      "tags": [
+        "doc:user-2026-12-18-area-markup",
+        "code:Sources/Screenme/Editor/CanvasView.swift",
+        "code:Sources/Screenme/Editor/EditorViews.swift",
+        "code:Sources/Screenme/Core/CaptureCoordinator.swift"
+      ],
+      "m4": "Mario named the behavior exactly and reuses the editor's canvas and tools"
+    },
+    {
+      "at": "2026-12-18T14:16:01.594Z",
+      "event": "phase_covered",
+      "phase": 3,
+      "tags": [
+        "doc:user-2026-12-18-area-markup",
+        "code:Sources/Screenme/Editor/CanvasView.swift",
+        "code:Sources/Screenme/Editor/EditorViews.swift",
+        "code:Sources/Screenme/Core/CaptureCoordinator.swift"
+      ],
+      "m4": "Mario named the behavior exactly and reuses the editor's canvas and tools"
+    },
+    {
+      "at": "2026-12-18T14:19:05.723Z",
+      "event": "gate_passed",
+      "phase": 4,
+      "accepted_by": "Mario: \"Accetto, procedi\""
+    }
+  ],
+  "claim": {
+    "by": "Mario",
+    "at": "2026-12-18T14:16:01.438Z"
+  }
+}

@@ -18,7 +18,15 @@ enum AnnotationEditor {
             Feedback.failure("Screenme could not open \(item.url.lastPathComponent)", duration: 3.2)
             return
         }
-        editors[item.id] = EditorWindow(controller: controller) { editors[item.id] = nil }
+        open(controller)
+    }
+
+    /// Opens the window on a document already being edited, with its drawings and undo history (`AreaMarkup`).
+    static func open(_ controller: EditorController) {
+        // The same capture may have been opened from History meanwhile: the document being drawn on is the one to keep.
+        WindowPresenter.shared.close(windowID(for: controller.item))
+        let id = controller.item.id
+        editors[id] = EditorWindow(controller: controller) { editors[id] = nil }
     }
 
     /// The document for a capture. One saved from the editor before opens as it was captured,
@@ -50,11 +58,11 @@ enum AnnotationEditor {
     }
 }
 
-/// Owns the window, its toolbar and its Cmd shortcuts for one capture.
+/// Owns the window and its toolbar for one capture.
 @MainActor
-private final class EditorWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
+private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSToolbarDelegate {
     private let controller: EditorController
-    private let window: NSWindow
+    let window: NSWindow
     private var keyMonitor: Any?
     private var closeObserver: NSObjectProtocol?
     private var changes: AnyCancellable?
@@ -84,7 +92,7 @@ private final class EditorWindow: NSObject, NSWindowDelegate, NSToolbarDelegate 
 
         window.titleVisibility = .hidden
         window.delegate = self
-        controller.window = window
+        controller.host = self
 
         let toolbar = NSToolbar(identifier: "screenme.editor.toolbar")
         toolbar.delegate = self
@@ -110,6 +118,7 @@ private final class EditorWindow: NSObject, NSWindowDelegate, NSToolbarDelegate 
         changes = controller.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncEditedDot() }
         }
+        syncEditedDot()
     }
 
     private func syncEditedDot() {
@@ -130,42 +139,21 @@ private final class EditorWindow: NSObject, NSWindowDelegate, NSToolbarDelegate 
 
     /// Returns true when the event was used and must not travel on.
     private func handle(_ event: NSEvent) -> Bool {
-        guard event.window === window, let action = command(for: event) else { return false }
+        guard event.window === window, let action = controller.command(for: event) else { return false }
         action()
         return true
     }
 
-    /// The Cmd shortcuts. A menu bar app has no Edit menu to hold them, so this table stands in for one.
-    /// While a text field has focus, the standard edit commands go to it through the responder chain.
-    /// Plain keys are not here: the canvas handles them in `keyDown` when it has focus.
-    private func command(for event: NSEvent) -> (() -> Void)? {
-        let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard mods.contains(.command) else { return nil }
-        let shift = mods.contains(.shift), option = mods.contains(.option)
-        let typing = window.firstResponder is NSText
-        let c = controller
-        let window = window
-        func send(_ action: Selector) -> () -> Void { { NSApp.sendAction(action, to: nil, from: nil) } }
+    // MARK: EditorHost
 
-        switch event.charactersIgnoringModifiers?.lowercased() ?? "" {
-        case "z": return typing ? send(shift ? Selector(("redo:")) : Selector(("undo:"))) : (shift ? c.redo : c.undo)
-        case "x": return typing ? send(#selector(NSText.cut(_:))) : nil
-        case "c" where shift && !typing: return c.copyForAI
-        case "c": return typing ? send(#selector(NSText.copy(_:))) : { if !c.copySelection() { c.copyImage() } }
-        case "v": return typing ? send(#selector(NSText.paste(_:))) : { _ = c.pasteAnnotations() }
-        case "a": return typing ? send(#selector(NSText.selectAll(_:))) : c.selectAll
-        case "s": return shift ? c.saveAs : c.save
-        case "d": return c.duplicateSelection
-        case "]": return { c.arrange(option ? .front : .forward) }
-        case "[": return { c.arrange(option ? .back : .backward) }
-        case "=", "+": return c.zoomIn
-        case "-": return c.zoomOut
-        case "0": return c.zoomFit
-        case "1": return c.zoomActual
-        case "w": return { window.performClose(nil) }
-        default: return nil
-        }
+    var copyFinishes: Bool { Prefs[Pref.editorCloseAfterCopy] }
+
+    func finished(copied: Bool) {
+        if !copied, Prefs[Pref.afterShotCopy] { Clipboard.copyImage(at: controller.item.url) }
+        window.close()
     }
+
+    func close() { window.performClose(nil) }
 
     // MARK: NSWindowDelegate
 
