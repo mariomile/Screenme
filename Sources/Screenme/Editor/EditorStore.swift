@@ -12,6 +12,12 @@ extension Pref {
     static let editorSpotlightDim = PrefKey(name: "editor.spotlightDim", defaultValue: 0.6)
     /// Copy in the editor also saves the edits to the capture and closes the window.
     static let editorCloseAfterCopy = PrefKey(name: "editor.closeAfterCopy", defaultValue: false)
+    /// The annotation tool picked last, in the editor or over an area capture.
+    static let editorLastTool = PrefKey(name: "editor.lastTool", defaultValue: ToolKind.arrow)
+    /// Whether a tool has its button in the drawing toolbars, and its letter key with it.
+    static func showsTool(_ tool: ToolChoice) -> PrefKey<Bool> {
+        PrefKey(name: "editor.tool.\(tool.name)", defaultValue: true)
+    }
 }
 
 enum EditorStore {

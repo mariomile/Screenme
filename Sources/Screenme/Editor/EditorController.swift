@@ -6,6 +6,20 @@ enum EditorSheet: Identifiable {
     var id: Int { self == .resizeImage ? 0 : 1 }
 }
 
+/// Where an edit happens: the editor window, or the drawing over a fresh area capture (`AreaMarkup`).
+/// The controller edits and saves; its host decides what closes and what runs next.
+@MainActor
+protocol EditorHost: AnyObject {
+    /// Holds the canvas; alerts and save panels are sheets on it.
+    var window: NSWindow { get }
+    /// Copy for AI and Copy also save the edit and finish it.
+    var copyFinishes: Bool { get }
+    /// The edit is in the capture file. `copied`: the clipboard already holds what the user asked for.
+    func finished(copied: Bool)
+    /// The user wants out (⌘W) without asking to save.
+    func close()
+}
+
 /// All editor state for one open capture: the document, undo history, tool and style, and output.
 /// The canvas view draws it; the SwiftUI toolbar and inspector bind to it.
 @MainActor
@@ -38,13 +52,16 @@ final class EditorController: ObservableObject {
     @Published var isRedacting = false
 
     weak var canvas: CanvasView?
-    weak var window: NSWindow?
+    weak var host: EditorHost?
+    /// The capture file while it is still being written: saving waits for it, so it never lands over the edit.
+    let file: Task<URL, Error>?
     /// The document came back from the capture's edit sidecar: the annotations saved with Done are live again.
     let reopened: Bool
 
     /// `saved` is the document from the capture's edit sidecar, drawn over `source`, the pixels as captured.
-    init(item: CaptureItem, source: ImageSource, saved: EditState? = nil) {
+    init(item: CaptureItem, source: ImageSource, saved: EditState? = nil, file: Task<URL, Error>? = nil) {
         self.item = item
+        self.file = file
         self.source = source
         reopened = saved != nil
         var initial = EditState(cropRect: source.bounds)
@@ -162,6 +179,12 @@ final class EditorController: ObservableObject {
         canvas?.documentChanged(refit: wasCropping || mode.crop != nil)
         canvas?.refreshCursor()
         focusCanvas()
+    }
+
+    /// A tool the user picked, from a toolbar or its letter: the drawing over an area capture starts on the last one.
+    func pick(_ choice: ToolChoice) {
+        if case .draw(let kind) = choice { Prefs[Pref.editorLastTool] = kind }
+        choose(choice)
     }
 
     /// Gives the keyboard back to the canvas after a toolbar or inspector control, so Delete, Esc, Return,

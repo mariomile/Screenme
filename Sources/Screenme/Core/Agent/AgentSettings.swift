@@ -148,8 +148,12 @@ extension AgentSetting {
         kind: .secret, read: { S3Keychain.read().isEmpty ? "" : "(set)" }, defaultValue: "",
         write: { try S3Keychain.write($0 as? String ?? "") })
 
-    /// Every setting, in the order of the Settings window.
-    static let all: [AgentSetting] = [
+    /// Every setting, in the order of the Settings window, then the drawing tools.
+    static let all: [AgentSetting] = listed + ToolChoice.all.map {
+        bool(Pref.showsTool($0), .screenshots, "Shows the \($0.title) tool in the drawing toolbars; off turns its letter key off too.")
+    }
+
+    private static let listed: [AgentSetting] = [
         bool(Pref.playSounds, .general, "A shutter sound after screenshots and ticks during countdowns."),
         bool(Pref.showMenuBarIcon, .general, "Shows the Screenme icon in the menu bar."),
         folder(Pref.saveDirectory, .general, "The save folder: where Save, Copy as Markdown and Reports for AI write files."),
@@ -159,6 +163,7 @@ extension AgentSetting {
         bool(Pref.afterShotSave, .general, "After a screenshot: save a copy to the save folder."),
         bool(Pref.afterShotOpenEditor, .general, "After a screenshot: open the annotation editor instead of Quick Access."),
         bool(Pref.afterShotPin, .general, "After a screenshot: pin it to the screen."),
+        bool(Pref.afterAreaDraw, .general, "After an area capture: draw on it in place before the other actions. Not while the editor opens instead."),
         bool(Pref.afterRecordingQuickAccess, .recording, "After a recording: show the Quick Access card."),
         bool(Pref.afterRecordingCopy, .recording, "After a recording: copy it to the clipboard."),
         bool(Pref.afterRecordingSave, .recording, "After a recording: save a copy to the save folder."),

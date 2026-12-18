@@ -2,8 +2,9 @@
 
 A lightweight, native macOS capture tool. Capture, drop it where it goes, move on.
 
-- **Capture area or window** (`⇧⌘4`): drag to select an area, or click to grab the highlighted window. The capture is copied to the clipboard right away.
+- **Capture area or window** (`⇧⌘4`): drag to select an area, or click to grab the highlighted window. A window is copied to the clipboard right away, an area when you are done drawing on it.
 - **Quick Access overlay**: every capture shows up bottom-left. Drag it into any app, or hover for Copy and Save.
+- **Draw on an area right where you captured it**: after Capture Area the picture stays in place with the drawing tools under it. Draw, press Return, paste. Esc closes without copying and keeps the capture in History; Open in Editor carries on in the editor window. Settings > Screenshots turns it off and picks which tools the toolbars show.
 - **Annotations stay editable**: reopen a capture from History or Quick Access and everything is still there.
 - **Before & After**: select two screenshots in History, or right-click a Quick Access card and choose Before & After (it pairs the card with the previous screenshot), to get one image labelled Before and After for PRs, bug reports and feedback.
 - **Nudge the selection with the arrow keys**: while you drag an area, hold the button and press the arrows to move it by 1 pt (`⇧` for 10 pt), `⌥` with an arrow to resize it from the bottom and right edges, and `Return` to capture; the size pill updates as you go. Before you start dragging, the arrows still move the pointer.
@@ -55,6 +56,7 @@ About 20 MB on disk (one app for Apple silicon and Intel Macs), no dependencies,
 
 ## Changes in this version
 
+- Capture Area opens the drawing tools on the picture and copies when you press Return, not right away. Settings > Screenshots > Draw on area captures right away turns it off.
 - The video editor's remembered choices (background, auto zoom, cursor, codec, GIF settings) reset to the defaults once.
 - A GIF recording, when it stops, uses the video editor's GIF settings: its max width and frame rate.
 - `Report` folders made before this version must be made again (Report for AI on the recording) before `screenme` can read them.

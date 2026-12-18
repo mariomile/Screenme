@@ -8,8 +8,9 @@ A personal, native macOS capture tool for Mario, open source, grown in layers an
 ## Now
 | Initiative | Track | Phase | Bet in one line | Folder |
 |------------|-------|-------|-----------------|--------|
+| Draw on an area capture in place | change | 5 — Build | After an area capture, the picture stays where it was on screen with the drawing toolbar right under it, and Settings choose which tools the toolbar shows. | `initiatives/area-markup/` |
 | Capture core: hotkey, area/window capture, Quick Access (paused) | product | 2 — Define | — | `initiatives/capture-core/` |
-| On-screen text per keyframe in the Report for AI | change | 6 — Ship | Each keyframe of a Report for AI carries the text visible on screen at that moment, so Claude reads errors and values as text instead of from a picture. | `initiatives/report-keyframe-text/` |
+| On-screen text per keyframe in the Report for AI (paused) | change | 6 — Ship | Each keyframe of a Report for AI carries the text visible on screen at that moment, so Claude reads errors and values as text instead of from a picture. | `initiatives/report-keyframe-text/` |
 
 ## Next
 | Initiative | Why next | What must be true first |

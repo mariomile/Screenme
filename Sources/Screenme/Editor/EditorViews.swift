@@ -52,10 +52,7 @@ struct ToolbarLeading: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            SymbolButton("Undo (⌘Z)", symbol: "arrow.uturn.backward", help: "Takes back your last change.") { c.undo() }
-                .disabled(!c.canUndo)
-            SymbolButton("Redo (⇧⌘Z)", symbol: "arrow.uturn.forward", help: "Brings back what you undid.") { c.redo() }
-                .disabled(!c.canRedo)
+            UndoRedoButtons(c: c)
             if c.reopened {
                 Text("Editing saved annotations")
                     .font(.caption)
@@ -68,23 +65,28 @@ struct ToolbarLeading: View {
     }
 }
 
+struct UndoRedoButtons: View {
+    @ObservedObject var c: EditorController
+
+    var body: some View {
+        SymbolButton("Undo (⌘Z)", symbol: "arrow.uturn.backward", help: "Takes back your last change.") { c.undo() }
+            .disabled(!c.canUndo)
+        SymbolButton("Redo (⇧⌘Z)", symbol: "arrow.uturn.forward", help: "Brings back what you undid.") { c.redo() }
+            .disabled(!c.canRedo)
+    }
+}
+
 struct ToolPalette: View {
     @ObservedObject var c: EditorController
 
-    private static let groups: [[ToolChoice]] = [
-        [.select], [.draw(.arrow), .draw(.line), .draw(.rectangle), .draw(.ellipse)],
-        [.draw(.text), .draw(.pen), .draw(.highlighter), .draw(.counter)],
-        [.draw(.pixelate), .draw(.blur), .draw(.spotlight)], [.crop],
-    ]
-
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(Array(Self.groups.enumerated()), id: \.offset) { index, group in
+            ForEach(Array(ToolChoice.visibleGroups.enumerated()), id: \.offset) { index, group in
                 if index > 0 { Divider().frame(height: 18) }
                 HStack(spacing: 1) {
                     ForEach(group) { tool in
                         SymbolButton("\(tool.title) (\(tool.key.uppercased()))", symbol: tool.symbol, help: tool.help,
-                                     style: .toolbar(width: 30, selected: c.mode.choice == tool)) { c.choose(tool) }
+                                     style: .toolbar(width: 30, selected: c.mode.choice == tool)) { c.pick(tool) }
                     }
                 }
             }

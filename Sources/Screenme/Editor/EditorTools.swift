@@ -128,9 +128,30 @@ enum Mode: Equatable {
 enum ToolChoice: Hashable, Identifiable {
     case select, draw(ToolKind), crop
 
-    static let all: [ToolChoice] = [.select] + ToolKind.allCases.map { .draw($0) } + [.crop]
+    /// Every tool, grouped and ordered as the toolbars show them.
+    static let groups: [[ToolChoice]] = [
+        [.select], [.draw(.arrow), .draw(.line), .draw(.rectangle), .draw(.ellipse)],
+        [.draw(.text), .draw(.pen), .draw(.highlighter), .draw(.counter)],
+        [.draw(.pixelate), .draw(.blur), .draw(.spotlight)], [.crop],
+    ]
+    static let all = groups.flatMap { $0 }
+
+    /// The groups without the tools switched off in Settings.
+    static var visibleGroups: [[ToolChoice]] {
+        groups.map { $0.filter { Prefs[Pref.showsTool($0)] } }.filter { !$0.isEmpty }
+    }
+    static var visible: [ToolChoice] { visibleGroups.flatMap { $0 } }
 
     var id: Self { self }
+
+    /// Names the tool in preferences.
+    var name: String {
+        switch self {
+        case .select: "select"
+        case .draw(let kind): kind.rawValue
+        case .crop: "crop"
+        }
+    }
 
     var title: String {
         switch self {

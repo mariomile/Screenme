@@ -28,14 +28,23 @@ extension EditorController {
         return flattened(image, as: type)
     }
 
-    /// Done: flattens, overwrites the capture file in place, tells the rest of the app, closes.
-    func save() {
-        guard writeToCapture() else { return }
-        if Prefs[Pref.afterShotCopy] { Clipboard.copyImage(at: item.url) }
-        window?.close()
+    /// Done: flattens, overwrites the capture file in place, tells the rest of the app, then the host.
+    func save() { saveAndFinish(copied: false) }
+
+    /// Saves and tells the host, or says what went wrong and goes on. The host is the one asked: the document may have
+    /// moved to the editor window while the capture was still being written.
+    private func saveAndFinish(copied: Bool) {
+        Task { [host] in
+            do {
+                try await saveToCapture()
+                host?.finished(copied: copied)
+            } catch {
+                Feedback.alert("Screenme could not save the image: \(error.localizedDescription)", over: host?.window)
+            }
+        }
     }
 
-    /// Copies the flattened image. With "Close editor after copying" it also saves and closes, like Done.
+    /// Copies the flattened image. When the host says so (`copyFinishes`) it also saves and finishes, like Done.
     func copyImage() {
         canvas?.finishTextEditing()
         guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false),
@@ -44,11 +53,11 @@ extension EditorController {
         board.clearContents()
         board.setData(data, forType: .png)
         CaptureAction.copy.confirm()
-        if Prefs[Pref.editorCloseAfterCopy], writeToCapture() { window?.close() }
+        if host?.copyFinishes == true { saveAndFinish(copied: true) }
     }
 
     /// Copy for AI: the edited image, with the notes on annotations in the text. The text names a file
-    /// holding exactly what was copied (redacted with "Hide sensitive info when sharing"). With "Close editor after copying" it also saves and closes.
+    /// holding exactly what was copied (redacted with "Hide sensitive info when sharing"). When the host says so (`copyFinishes`) it also saves and finishes.
     func copyForAI() {
         canvas?.finishTextEditing()
         guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false),
@@ -61,7 +70,7 @@ extension EditorController {
                 return
             }
             CaptureAction.copyForAI.confirm(hidden: hidden)
-            if Prefs[Pref.editorCloseAfterCopy], writeToCapture() { window?.close() }
+            if host?.copyFinishes == true { saveAndFinish(copied: true) }
         }
     }
 
@@ -82,30 +91,29 @@ extension EditorController {
         }
     }
 
+    private struct RenderFailed: LocalizedError {
+        let errorDescription: String? = "the image could not be rendered."
+    }
+
     /// Saves the document in the capture's edit sidecar, overwrites the capture file with it flattened,
-    /// and tells the rest of the app. False on failure, after an alert.
-    func writeToCapture() -> Bool {
+    /// and tells the rest of the app. A fresh capture nothing was drawn on stays as it is; a reopened one is always
+    /// written, in case its last save reached the sidecar but not the capture.
+    func saveToCapture() async throws {
         canvas?.finishTextEditing()
         if mode.crop != nil { applyCrop() }
-        guard let (image, type) = flatten(for: item.url), let data = encode(image, as: type) else {
-            Feedback.alert("Screenme could not render the image.", over: window)
-            return false
-        }
-        do {
-            try EditSidecar.save(state, flattened: data, to: item.url)
-        } catch {
-            Feedback.alert("Screenme could not save the image: \(error.localizedDescription)", over: window)
-            return false
-        }
+        _ = try await file?.value
+        guard isDirty || reopened else { return }
+        guard let (image, type) = flatten(for: item.url), let data = encode(image, as: type) else { throw RenderFailed() }
+        try EditSidecar.save(state, flattened: data, to: item.url)
         markSaved()
         CaptureContexts.setNotes(notes, for: item.url)
         NotificationCenter.default.post(name: .captureUpdated, object: item.url)
-        return true
     }
+
 
     func saveAs() {
         canvas?.finishTextEditing()
-        guard let window else { return }
+        guard let window = host?.window else { return }
         let panel = NSSavePanel()
         panel.directoryURL = Storage.saveDirectory
         panel.canCreateDirectories = true

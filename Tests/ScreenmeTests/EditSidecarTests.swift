@@ -90,33 +90,33 @@ final class EditSidecarTests: PrefsSandboxTestCase {
     }
 
     @MainActor
-    func testDoneKeepsTheOriginalOnceAndRewritesTheDocument() throws {
+    func testDoneKeepsTheOriginalOnceAndRewritesTheDocument() async throws {
         let url = try capture()
         let captured = try Data(contentsOf: url)
         let controller = EditorController(item: CaptureItem(url: url, kind: .image), source: try XCTUnwrap(ImageSource.load(url: url)))
         addBox(controller, at: 2)
 
-        XCTAssertTrue(controller.writeToCapture())
+        try await controller.saveToCapture()
         XCTAssertEqual(try Data(contentsOf: EditSidecar.originalURL(for: url)), captured)
         XCTAssertNotEqual(try Data(contentsOf: url), captured, "the capture holds the flattened annotations")
         XCTAssertEqual(EditSidecar.load(for: url)?.state, controller.state)
         XCTAssertEqual(Sidecar.edit.url(for: url).lastPathComponent, ".Screenshot.png.screenme-edit")
 
         addBox(controller, at: 20)
-        XCTAssertTrue(controller.writeToCapture())
+        try await controller.saveToCapture()
         XCTAssertEqual(try Data(contentsOf: EditSidecar.originalURL(for: url)), captured, "a second Done keeps the original")
         XCTAssertEqual(EditSidecar.load(for: url)?.state.annotations.count, 2)
     }
 
     @MainActor
-    func testReopeningASavedCaptureBringsBackTheAnnotationsOverTheOriginal() throws {
+    func testReopeningASavedCaptureBringsBackTheAnnotationsOverTheOriginal() async throws {
         let url = try capture()
         let item = CaptureItem(url: url, kind: .image)
         let first = try XCTUnwrap(AnnotationEditor.controller(for: item))
         XCTAssertFalse(first.reopened)
         addBox(first, at: 2)
         first.perform { $0.cropRect = CGRect(x: 1, y: 1, width: 30, height: 20) }
-        XCTAssertTrue(first.writeToCapture())
+        try await first.saveToCapture()
 
         let reopened = try XCTUnwrap(AnnotationEditor.controller(for: item))
         XCTAssertTrue(reopened.reopened)
@@ -214,12 +214,12 @@ final class EditSidecarTests: PrefsSandboxTestCase {
 
     /// A document that does not decode moves the whole sidecar aside, and the flattened capture opens.
     @MainActor
-    func testAnUnreadableSidecarIsSetAsideAndTheFlattenedCaptureOpens() throws {
+    func testAnUnreadableSidecarIsSetAsideAndTheFlattenedCaptureOpens() async throws {
         let url = try capture()
         let first = try XCTUnwrap(AnnotationEditor.controller(for: CaptureItem(url: url, kind: .image)))
         addBox(first, at: 2)
         first.perform { $0.cropRect = CGRect(x: 1, y: 1, width: 30, height: 20) }
-        XCTAssertTrue(first.writeToCapture())
+        try await first.saveToCapture()
         try Data("{ not json".utf8).write(to: EditSidecar.documentURL(for: url))
 
         let reopened = try XCTUnwrap(AnnotationEditor.controller(for: CaptureItem(url: url, kind: .image)))
@@ -235,7 +235,7 @@ final class EditSidecarTests: PrefsSandboxTestCase {
 
         // The next Done starts a new sidecar from the flattened pixels.
         addBox(reopened, at: 4)
-        XCTAssertTrue(reopened.writeToCapture())
+        try await reopened.saveToCapture()
         XCTAssertEqual(EditSidecar.load(for: url)?.state.annotations.count, 1)
     }
 }

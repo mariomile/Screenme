@@ -31,9 +31,11 @@ final class CanvasView: NSView {
 
     private var unit: CGFloat { controller.unit }
 
-    init(controller: EditorController) {
+    /// `pinned`: the image stays with its top left corner at this view point, over whatever is behind the view,
+    /// instead of being fitted on the editor's backdrop.
+    init(controller: EditorController, pinned: CGPoint? = nil) {
         self.controller = controller
-        viewport = Viewport(layout: controller.layout, unit: controller.unit)
+        viewport = Viewport(layout: controller.layout, unit: controller.unit, pinned: pinned)
         super.init(frame: .zero)
         controller.canvas = self
     }
@@ -41,7 +43,7 @@ final class CanvasView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
+    override var isOpaque: Bool { viewport.pinned == nil }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -60,7 +62,7 @@ final class CanvasView: NSView {
         guard !mods.contains(.command) else { return }
         let step: CGFloat = mods.contains(.shift) ? 10 : 1
         switch Int(event.keyCode) {
-        case kVK_Space where mods.isDisjoint(with: [.control, .option]):
+        case kVK_Space where mods.isDisjoint(with: [.control, .option]) && viewport.pinned == nil:
             spaceDown = true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if controller.mode.crop != nil { controller.applyCrop() } else { controller.save() }
@@ -74,8 +76,8 @@ final class CanvasView: NSView {
         case kVK_UpArrow: controller.nudge(dx: 0, dy: -step)
         default:
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            if mods.isEmpty || mods == .shift, let choice = ToolChoice.all.first(where: { $0.key == key }) {
-                controller.choose(choice)
+            if mods.isEmpty || mods == .shift, let choice = ToolChoice.visible.first(where: { $0.key == key }) {
+                controller.pick(choice)
             }
         }
     }
@@ -161,8 +163,10 @@ final class CanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        (dark ? NSColor(white: 0.125, alpha: 1) : NSColor(white: 0.87, alpha: 1)).setFill()
-        bounds.fill()
+        if viewport.pinned == nil {
+            (dark ? NSColor(white: 0.125, alpha: 1) : NSColor(white: 0.87, alpha: 1)).setFill()
+            bounds.fill()
+        }
 
         let origin = viewport.canvasOrigin
         let canvasRect = viewport.canvasRect

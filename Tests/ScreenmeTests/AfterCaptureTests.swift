@@ -49,6 +49,20 @@ final class AfterCaptureTests: PrefsSandboxTestCase {
         }
     }
 
+    /// Only an area the user just picked is drawn on in place; "Open in editor" and the switch turn it off, and the rest of the plan stays.
+    func testOnlyADrawableAreaIsDrawnOnFirst() {
+        XCTAssertEqual(AfterCapture.plan(for: .image, drawable: true),
+                       AfterCapture(drawFirst: true, copy: true, presentation: .quickAccess))
+        XCTAssertFalse(AfterCapture.plan(for: .image).drawFirst)
+        XCTAssertFalse(AfterCapture.plan(for: .video, drawable: true).drawFirst)
+
+        Prefs[Pref.afterShotOpenEditor] = true
+        XCTAssertEqual(AfterCapture.plan(for: .image, drawable: true), AfterCapture(copy: true, presentation: .editor))
+        Prefs[Pref.afterShotOpenEditor] = false
+        Prefs[Pref.afterAreaDraw] = false
+        XCTAssertEqual(AfterCapture.plan(for: .image, drawable: true), AfterCapture.plan(for: .image))
+    }
+
     func testDefaultsCopyAndShowQuickAccess() {
         XCTAssertEqual(AfterCapture.plan(for: .image), AfterCapture(copy: true, presentation: .quickAccess))
         XCTAssertEqual(AfterCapture.plan(for: .video), AfterCapture(presentation: .quickAccess))
