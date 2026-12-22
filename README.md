@@ -16,9 +16,10 @@ A lightweight, native macOS capture tool. Capture, drop it where it goes, move o
 - **Hide sensitive info when sharing** (Settings > Screenshots, off by default): Copy for AI and Share send a copy with emails, phone numbers, cards, IBANs, keys, IP addresses and faces pixelated, and `[redacted]` in the copied text. The capture file is never changed. The editor's Redact Sensitive Info covers faces too.
 - **Copy for AI** (Quick Access, History, pins, editor `⇧⌘C`): copies the image plus a text block for Claude, ChatGPT or Cursor: the app, window and browser page it came from, the text in it, and the notes you wrote on annotations in the editor (select an annotation, type in Note for AI). Paste into a chat for the image, or into a terminal for the text with the file path.
 - **Draw while recording** (`⌥⌘D` or the pencil in the recording controls): pen, arrow, rectangle or highlighter in red, yellow, green or blue, drawn on the screen and filmed into the video. Each drawing fades out 3 seconds after you finish it; turn on Keep in the palette to keep them until Clear. **Pins**: the Pin tool, or `⇧`-click with any tool, drops a numbered red pin that stays until the recording ends (Clear leaves pins). Esc or the pencil goes back to clicking your apps. The palette is never in the video.
+- **Annotate for AI** (`⌥⇧S`): show an agent what to fix by talking and drawing. Tap to record the screen under the pointer with your voice, hold the shortcut and move the pointer to draw (a click while you hold drops a numbered pin), tap again to stop. The [Report for AI](#report-for-ai) is made and copied on its own, ready to paste; nothing else opens. Set the language you speak in Settings > Recording > Spoken language.
 - **Report for AI** (recordings, from Quick Access, History or the video editor, or on its own after every recording with Settings > Recording > Create report for AI): record the screen, talk, click and draw, then pick Report for AI. Screenme transcribes what you said on this Mac, picks the keyframes and writes a `Report` folder in your save folder. The summary and the contact sheet are copied together: paste into a chat for the sheet, into Claude Code, Cursor, GitHub or Linear for the text with absolute paths. See [Report for AI](#report-for-ai) below.
 
-Default shortcuts: `⇧⌘1` All-in-One, `⇧⌘2` Capture Text (OCR), `⇧⌘3` Capture Fullscreen, `⇧⌘4` Capture Area, `⇧⌘5` Record Screen. Every other action starts without a shortcut. macOS uses `⇧⌘3`, `⇧⌘4` and `⇧⌘5` for its own screenshots until you choose Use Screenme for ⇧⌘3, ⇧⌘4, ⇧⌘5 in Settings > Shortcuts (Restore macOS shortcuts gives them back), where you can also change any shortcut.
+Default shortcuts: `⇧⌘1` All-in-One, `⇧⌘2` Capture Text (OCR), `⇧⌘3` Capture Fullscreen, `⇧⌘4` Capture Area, `⇧⌘5` Record Screen, `⌥⇧S` Annotate for AI. Every other action starts without a shortcut. macOS uses `⇧⌘3`, `⇧⌘4` and `⇧⌘5` for its own screenshots until you choose Use Screenme for ⇧⌘3, ⇧⌘4, ⇧⌘5 in Settings > Shortcuts (Restore macOS shortcuts gives them back), where you can also change any shortcut.
 
 ## Report for AI
 
@@ -82,6 +83,7 @@ Every action has a `screenme://` link, for Shortcuts, Raycast or scripts:
 
 - `screenme://capture-fullscreen`, `screenme://capture-area`, `screenme://record-screen`, `screenme://open-history`, … (the action name in kebab case)
 - `screenme://capture-area?x=100&y=100&width=640&height=400`: capture that rectangle without selecting (screen points, top-left origin). Works for area, text, translate, self-timer, scrolling and recording; a link-started recording starts at once with your saved settings, and the same link stops it.
+- `screenme://annotate-for-ai`: start Annotate for AI on the screen under the pointer; the same link stops it
 - `screenme://capture-window?app=Safari`: the frontmost window of an app (name or bundle ID)
 - `screenme://settings?tab=recording`: open Settings
 

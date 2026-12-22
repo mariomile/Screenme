@@ -1,6 +1,11 @@
 import AVFoundation
 import Speech
 
+extension Pref {
+    /// The language spoken in recordings, like it-IT; "" = the Mac's language and region.
+    static let speechLanguage = PrefKey(name: "speechLanguage", defaultValue: "")
+}
+
 /// On-device transcription of an audio file, in timed segments and timed words. SpeechAnalyzer on macOS 26 and later,
 /// SFSpeechRecognizer limited to on-device recognition before that. Nothing leaves the Mac.
 enum Transcription {
@@ -25,13 +30,23 @@ enum Transcription {
         return SFSpeechRecognizer.authorizationStatus() == .authorized
     }
 
+    /// The languages this Mac can transcribe, as identifiers like it-IT.
+    static func languages() async -> [String] {
+        if #available(macOS 26, *), SpeechTranscriber.isAvailable {
+            return await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }
+        }
+        return SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }
+    }
+
     static func transcribe(_ audio: URL) async throws -> Transcript {
         guard await authorize() else { throw Failure.notAllowed }
+        let language = Prefs[Pref.speechLanguage]
+        let spoken = language.isEmpty ? Locale.current : Locale(identifier: language)
         if #available(macOS 26, *), SpeechTranscriber.isAvailable,
-           let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) {
+           let locale = await SpeechTranscriber.supportedLocale(equivalentTo: spoken) {
             return try await analyze(audio, locale: locale)
         }
-        return try await recognize(audio)
+        return try await recognize(audio, locale: spoken)
     }
 
     // MARK: macOS 26
@@ -70,8 +85,8 @@ enum Transcription {
 
     // MARK: macOS 15
 
-    private static func recognize(_ audio: URL) async throws -> Transcript {
-        guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
+    private static func recognize(_ audio: URL, locale: Locale) async throws -> Transcript {
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
         let request = SFSpeechURLRecognitionRequest(url: audio)
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false

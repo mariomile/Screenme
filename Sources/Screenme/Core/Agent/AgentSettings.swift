@@ -205,6 +205,7 @@ extension AgentSetting {
         bool(Pref.recordingShowKeystrokes, .recording, "Shows the keys you press."),
         bool(Pref.recordingMicrophone, .recording, "Records the microphone."),
         text(Pref.recordingMicrophoneID, .recording, "The microphone's device ID; empty is the system default."),
+        text(Pref.speechLanguage, .recording, "Language spoken in recordings, for the transcript of a Report for AI, like it-IT; empty is the system language."),
         bool(Pref.recordingSystemAudio, .recording, "Records the sound the Mac plays."),
         bool(Pref.recordingWebcam, .recording, "Shows the camera in a bubble."),
         text(Pref.recordingWebcamID, .recording, "The camera's device ID; empty is the default camera."),

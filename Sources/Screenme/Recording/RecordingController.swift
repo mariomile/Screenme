@@ -33,6 +33,14 @@ final class RecordingController {
         }
     }
 
+    /// True during an Annotate for AI recording, whose stop makes the report.
+    var isAnnotating: Bool {
+        switch phase {
+        case .running(let session), .transitioning(let session): session.annotating
+        case .idle, .preparing: false
+        }
+    }
+
     /// A restart in progress. Stop waits for it, so pressing Stop right after Restart still stops.
     private var restarting: Task<Void, Never>?
 
@@ -47,7 +55,8 @@ final class RecordingController {
 
     /// Only `CaptureCoordinator` calls this, inside its busy window, so there is never a second start.
     /// `usingSavedSettings` (a `screenme://` link) skips the pre-record bar and records with the saved settings.
-    func start(_ target: CaptureTarget, usingSavedSettings: Bool = false) async throws {
+    /// `annotating` (Annotate for AI) skips it too, with `RecordingSettings.annotating`.
+    func start(_ target: CaptureTarget, usingSavedSettings: Bool = false, annotating: Bool = false) async throws {
         guard case .idle = phase else { return }
         phase = .preparing
         // The pre-record bar activates Screenme to receive Return and Esc; the user's app gets focus back after.
@@ -61,9 +70,10 @@ final class RecordingController {
             }
         }
 
-        let chosen = usingSavedSettings ? PreRecordUI.savedChoice(for: target) : await PreRecordUI(target: target).run()
+        let chosen = annotating ? (PreRecordUI.sanitized(.annotating), nil)
+            : usingSavedSettings ? PreRecordUI.savedChoice(for: target) : await PreRecordUI(target: target).run()
         guard let (settings, webcam) = chosen else { return }
-        let preparing = Session(target: target, settings: settings, webcam: webcam)
+        let preparing = Session(target: target, settings: settings, webcam: webcam, annotating: annotating)
         session = preparing
 
         await preparing.hideDesktopIcons()
@@ -149,6 +159,11 @@ final class RecordingController {
         session.setDrawing(!session.drawing.isOn)
     }
 
+    /// The Annotate for AI shortcut went down (`on`) or up. `keep` false throws the drawing away.
+    func setPen(_ on: Bool, keep: Bool = true) {
+        running?.setPen(on, keep: keep)
+    }
+
     /// Throws the current take away and starts again with the same settings, without a countdown.
     fileprivate func restart() async {
         guard let session = takeRunning() else { return }
@@ -229,6 +244,7 @@ enum StopRender: Equatable {
 private final class Session {
     let target: CaptureTarget
     let settings: RecordingSettings
+    let annotating: Bool
     let clock = RecordingClock()
     let drawing = LiveDrawing()
     private var webcam: WebcamBubble?
@@ -245,11 +261,13 @@ private final class Session {
     /// Whether the effects overlay is in the picture. A window recording films the window itself, which follows it
     /// when it moves and keeps its shadow setting, until the overlay is needed: from the first Draw on.
     private var filmsEffects = false
+    private var penTurnedDrawingOn = false
 
-    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?) {
+    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?, annotating: Bool) {
         self.target = target
         self.settings = settings
         self.webcam = webcam
+        self.annotating = annotating
     }
 
     /// The pixel size of the recording.
@@ -343,6 +361,23 @@ private final class Session {
         }
     }
 
+    /// The pen draws wherever the pointer goes, without a button, until it is lifted. Draw mode is on meanwhile,
+    /// without its palette; when the user had it on already, it stays on.
+    func setPen(_ on: Bool, keep: Bool) {
+        guard let effects, drawing.penIsDown != on else { return }
+        if on {
+            penTurnedDrawingOn = !drawing.isOn
+            drawing.isOn = true
+            effects.setDrawing(true)
+            if !filmsEffects { Task { await filmEffects() } }
+        }
+        effects.setPen(on, keep: keep)
+        if !on, penTurnedDrawingOn {
+            penTurnedDrawingOn = false
+            setDrawing(false)
+        }
+    }
+
     /// Starts filming the effects overlay in a window recording, from the window's display, so drawings show.
     /// The overlay first moves onto the window in case it moved since the start.
     private func filmEffects() async {
@@ -400,6 +435,7 @@ private final class Session {
     /// has stopped, so the last frames still show them. Returns the file when `keep` is set and something was recorded.
     @discardableResult
     func tearDown(keep: Bool) async -> URL? {
+        setPen(false, keep: true)
         setDrawing(false)
         HotKeyCenter.shared.unregisterTemporary(drawKey)
         drawKey = nil

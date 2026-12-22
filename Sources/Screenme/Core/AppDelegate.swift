@@ -32,7 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .store(in: &subscriptions)
 
         let hotKeys = HotKeyCenter.shared
-        hotKeys.onTrigger = { [weak self] action in self?.coordinator.perform(action) }
+        hotKeys.onTrigger = { [weak self] action in
+            action == .annotateForAI ? self?.coordinator.annotateKeyPressed() : self?.coordinator.perform(action)
+        }
+        hotKeys.onRelease = { [weak self] action in
+            if action == .annotateForAI { self?.coordinator.annotateKeyReleased() }
+        }
         hotKeys.registerAll()
 
         // UI tests run with their own settings suite next to the installed copy: they leave its agent socket alone.
@@ -100,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             [.captureArea, .captureWindow, .captureFullscreen, .capturePreviousArea, .selfTimer],
             [.scrollingCapture, .captureText, .translateText],
             [.pickColor, .measure],
-            [.recordScreen],
+            [.recordScreen, .annotateForAI],
             [.pinLastCapture, .openHistory, .toggleDesktopIcons],
         ]
         let combos = ShortcutStore.allCombos()

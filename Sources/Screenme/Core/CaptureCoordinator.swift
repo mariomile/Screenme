@@ -24,7 +24,8 @@ final class CaptureCoordinator {
     /// `target` comes from a `screenme://` link and replaces the selection overlay. `repeating`: an Area capture picked
     /// from the All-in-One bar with its Repeat toggle on.
     func perform(_ action: ShortcutAction, target: ActionLink.Target? = nil, repeating: Bool = false) {
-        if action == .recordScreen, RecordingController.shared.isRecording {
+        if action == .recordScreen && RecordingController.shared.isRecording
+            || action == .annotateForAI && RecordingController.shared.isAnnotating {
             Task { await stopRecording() }
             return
         }
@@ -152,6 +153,18 @@ final class CaptureCoordinator {
         case .recordScreen:
             guard let result = try await select(.recording, target) else { return nil }
             try await RecordingController.shared.start(result.target, usingSavedSettings: target != nil)
+
+        case .annotateForAI:
+            let resolved = try await target?.captureTarget() ?? .display(.underMouse)
+            // Asked the first time; without it the report says there is no narration.
+            _ = await Permission.microphone.ensure()
+            try await RecordingController.shared.start(resolved, annotating: true)
+            guard RecordingController.shared.isAnnotating else { return nil }
+            // Held since the press that started it: that is already a drawing.
+            if annotateGesture.isHeld { RecordingController.shared.setPen(true) }
+            if let keys = ShortcutStore.combo(for: .annotateForAI)?.display {
+                Toast.show("Hold \(keys) to draw, tap it to stop", symbol: "scribble.variable", duration: 3)
+            }
         }
         return nil
     }
@@ -226,19 +239,45 @@ final class CaptureCoordinator {
         return item
     }
 
+    // MARK: Annotate for AI
+
+    private var annotateGesture = AnnotateGesture()
+
+    func annotateKeyPressed() {
+        annotate(annotateGesture.press(at: ProcessInfo.processInfo.systemUptime, recording: RecordingController.shared.isAnnotating))
+    }
+
+    func annotateKeyReleased() {
+        annotateGesture.release(at: ProcessInfo.processInfo.systemUptime).forEach(annotate)
+    }
+
+    private func annotate(_ step: AnnotateGesture.Step) {
+        switch step {
+        case .start, .stop: perform(.annotateForAI)
+        case .penDown: RecordingController.shared.setPen(true)
+        case .penUp(let keep): RecordingController.shared.setPen(false, keep: keep)
+        }
+    }
+
     // MARK: Recordings
 
     /// Stops the recording and delivers it. Busy until then, so a new capture cannot start
     /// while a recording is still turning into a GIF. `reportForAI`: also make a Report for AI, after the busy window.
     /// `quietly`: only added to History, without the after-recording actions, as for an agent's recording.
+    /// An Annotate for AI recording always becomes its report, copied and nothing else opened.
     @discardableResult
     func stopRecording(reportForAI: Bool = Prefs[Pref.afterRecordingAIReport], quietly: Bool = false) async -> CaptureItem? {
         guard !busy else { return nil }
         busy = true
         defer { busy = false }
+        let annotating = RecordingController.shared.isAnnotating && !quietly
         guard let item = await RecordingController.shared.stop() else { return nil }
         // The file is complete: nothing is left to wait for or to fail.
         record(item)
+        if annotating {
+            Task { if await AIReporter.make(item, reveal: false) { CaptureAction.reportForAI.confirm() } }
+            return item
+        }
         if !quietly { try? await afterCapture(item, .plan(for: item.kind), file: Task { item.url }) }
         // Outside the busy window: transcribing can take a while, and a new capture need not wait for it.
         if reportForAI, CaptureAction.reportForAI.isAvailable(for: item.kind) {

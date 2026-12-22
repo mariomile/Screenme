@@ -45,13 +45,15 @@ extension LiveDrawColor {
 @MainActor
 final class LiveDrawing: ObservableObject {
     @Published var isOn = false
+    /// The Annotate for AI shortcut is held: the pointer draws without a button pressed.
+    var penIsDown = false
     @Published var tool = Prefs[Pref.liveDrawTool] { didSet { Prefs[Pref.liveDrawTool] = tool } }
     @Published var color = Prefs[Pref.liveDrawColor] { didSet { Prefs[Pref.liveDrawColor] = color } }
     /// Drawings stay until Clear. Off, each fades out a few seconds after it is finished.
     @Published var keep = Prefs[Pref.liveDrawKeep] { didSet { Prefs[Pref.liveDrawKeep] = keep } }
 
-    /// What a new drawing looks like: the editor's style for the kind, in the chosen color.
-    var style: ToolStyle {
+    /// What a new drawing with `tool` looks like: the editor's style for the kind, in the chosen color.
+    func style(for tool: LiveDrawTool) -> ToolStyle {
         var style = tool.kind.traits.style
         style.color = color.rgba
         // The editor's highlighter multiplies onto the image; over a transparent overlay it would cover the text instead.
@@ -99,25 +101,55 @@ final class DrawingCanvas: NSView {
                                        owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { if drawing.isOn { NSCursor.crosshair.set() } }
+    override func mouseMoved(with event: NSEvent) {
+        guard drawing.isOn else { return }
+        NSCursor.crosshair.set()
+        if drawing.penIsDown { extend(to: convert(event.locationInWindow, from: nil)) }
+    }
     override func mouseEntered(with event: NSEvent) { if drawing.isOn { NSCursor.crosshair.set() } }
     override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
 
     // MARK: Drawing
 
+    /// The pen goes down or up. Up finishes the drawing, or drops it when `keep` is false.
+    func setPen(_ on: Bool, keep: Bool = true) {
+        drawing.penIsDown = on
+        if on {
+            finish()
+            currentTool = .pen
+        } else if keep {
+            finish()
+        } else {
+            current?.removeFromSuperview()
+            current = nil
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if drawing.tool == .pin || event.modifierFlags.contains(.shift) { return dropPin(at: point) }
-        start = point
+        // With the pen down the pointer already draws, so a click is a pin.
+        if drawing.penIsDown || drawing.tool == .pin || event.modifierFlags.contains(.shift) { return dropPin(at: point) }
         currentTool = drawing.tool
-        let view = AnnotationView(frame: bounds, annotation: Annotation(kind: currentTool.kind, style: drawing.style, at: point))
+        begin(at: point)
+    }
+
+    private func begin(at point: CGPoint) {
+        start = point
+        let view = AnnotationView(frame: bounds, annotation: Annotation(kind: currentTool.kind, style: drawing.style(for: currentTool), at: point))
         addSubview(view)
         current = view
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let current else { return }
-        let point = convert(event.locationInWindow, from: nil)
+        extend(to: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Continues the drawing to `point`. With the pen down, the first point begins it.
+    private func extend(to point: CGPoint) {
+        guard let current else {
+            if drawing.penIsDown { begin(at: point) }
+            return
+        }
         switch current.annotation.shape {
         case .stroke(let points): current.annotation.shape = .stroke(points + [point])
         case .segment(let p0, _, let bend): current.annotation.shape = .segment(p0: p0, p1: point, bend: bend)
@@ -128,6 +160,10 @@ final class DrawingCanvas: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if !drawing.penIsDown { finish() }
+    }
+
+    private func finish() {
         guard let view = current else { return }
         current = nil
         let box = view.annotation.bounds(unit: 1)
