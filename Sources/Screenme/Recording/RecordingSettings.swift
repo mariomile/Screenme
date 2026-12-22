@@ -53,6 +53,21 @@ struct RecordingSettings {
             hideNotifications: Prefs[Pref.recordingHideNotifications])
     }
 
+    /// For Annotate for AI: the saved picture settings, always a video with the microphone, and nothing that delays
+    /// the start or the report.
+    static var annotating: RecordingSettings {
+        var settings = saved
+        settings.format = .video
+        settings.microphone = true
+        settings.systemAudio = false
+        settings.webcam = false
+        settings.countdown = 0
+        settings.smoothCursor = false
+        settings.showCursor = true
+        settings.hideDesktopIcons = false
+        return settings
+    }
+
     /// Saves what the pre-record bar edits. Frame rate and quality belong to Settings and are left alone.
     func save() {
         Prefs[Pref.recordingFormat] = format

@@ -5,13 +5,13 @@ import AVFoundation
 /// (the contact sheet, keyframes, video, `summary.md` and `report.json`) and copies the summary, with absolute paths,
 /// and the contact sheet, ready to paste into an agent, GitHub or Linear. The work runs off the main thread; only the toast and the pasteboard are on it.
 enum AIReporter {
-    /// Makes the report, copies it and shows the folder. Returns false when it failed, which an alert says.
+    /// Makes the report, copies it and, with `reveal`, shows the folder. Returns false when it failed, which an alert says.
     @MainActor
-    static func make(_ item: CaptureItem) async -> Bool {
+    static func make(_ item: CaptureItem, reveal: Bool = true) async -> Bool {
         do {
             let report = try await create(item)
             copy(report)
-            NSWorkspace.shared.activateFileViewerSelecting([report.folder.appendingPathComponent(ReportLayout.summary)])
+            if reveal { NSWorkspace.shared.activateFileViewerSelecting([report.folder.appendingPathComponent(ReportLayout.summary)]) }
             return true
         } catch {
             CaptureCoordinator.shared.report(error)

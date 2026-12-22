@@ -64,6 +64,9 @@ final class RecordingEffects {
         if !on { NSCursor.arrow.set() }
     }
 
+    /// The pen of Annotate for AI, which draws where the pointer goes with no button pressed.
+    func setPen(_ on: Bool, keep: Bool) { canvas.setPen(on, keep: keep) }
+
     /// Finished drawings and pins are recorded in `events`.
     func record(to events: RecordingEventRecorder) { canvas.events = events }
 

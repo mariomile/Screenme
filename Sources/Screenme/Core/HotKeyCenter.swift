@@ -10,6 +10,8 @@ final class HotKeyCenter: ObservableObject {
     @Published private(set) var conflicts: Set<ShortcutAction> = []
 
     var onTrigger: (ShortcutAction) -> Void = { _ in }
+    /// The key of a triggered shortcut came back up.
+    var onRelease: (ShortcutAction) -> Void = { _ in }
 
     /// 'SCME', the signature of every Screenme shortcut.
     nonisolated static let signature = OSType(0x5343_4D45)
@@ -23,7 +25,9 @@ final class HotKeyCenter: ObservableObject {
 
     private init() {
         for (index, action) in ShortcutAction.allCases.enumerated() { ids[UInt32(index + 1)] = action }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             guard let event else { return OSStatus(eventNotHandledErr) }
             var hotKeyID = EventHotKeyID()
@@ -34,18 +38,19 @@ final class HotKeyCenter: ObservableObject {
                 return OSStatus(eventNotHandledErr)
             }
             let id = hotKeyID.id
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     let center = HotKeyCenter.shared
                     if signature == HotKeyCenter.temporarySignature {
-                        center.temporary[id]?.handler()
+                        if pressed { center.temporary[id]?.handler() }
                     } else if let action = center.ids[id] {
-                        center.onTrigger(action)
+                        pressed ? center.onTrigger(action) : center.onRelease(action)
                     }
                 }
             }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, specs.count, specs, nil, nil)
 
         NotificationCenter.default.addObserver(forName: .shortcutsChanged, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { HotKeyCenter.shared.registerAll() }
