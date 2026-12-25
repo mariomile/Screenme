@@ -1,0 +1,196 @@
+//
+//  RecordingProjectStore.swift
+//  Screendrop
+//
+//  The recent-recordings menu's model. Recording packages on disk are the source
+//  of truth - not history.json - so a project whose History row was deleted
+//  is still reachable, and a package deleted in Finder disappears here.
+//
+
+import AppKit
+import AVFoundation
+import Observation
+
+nonisolated struct RecordingProjectSummary: Identifiable, Equatable, Sendable {
+    let session: RecordingSession
+    var displayName: String
+    var createdAt: Date
+    var duration: TimeInterval
+    var pixelSize: CGSize
+    /// Committed with an explicit save at least once.
+    var isSaved: Bool
+    /// Autosaved edits sitting on top of the saved state.
+    var hasUnsavedDraft: Bool
+    var lastOpenedAt: Date?
+
+    var id: URL { session.directoryURL }
+
+    /// Orders both the Recordings menu and the browser's default sort:
+    /// what you touched last, falling back to when it was recorded.
+    var lastActivityAt: Date { lastOpenedAt ?? createdAt }
+
+    var hasCamera: Bool { session.hasCamera }
+}
+
+@MainActor
+@Observable
+final class RecordingProjectStore {
+    static let shared = RecordingProjectStore()
+
+    private(set) var projects: [RecordingProjectSummary] = []
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+
+    /// Deliberately empty until something asks. Summarizing every package
+    /// walks the Recordings folder, which is not worth doing at launch when
+    /// most sessions never open the Recordings menu.
+    private init() {}
+
+    /// The Recordings menu shows only a handful; the rest live in Library.
+    var recentProjects: [RecordingProjectSummary] {
+        Array(projects.prefix(8))
+    }
+
+    func reload() {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            let scan = Task.detached(priority: .utility) {
+                RecordingSessionStore.allSessions()
+                    .compactMap { Task.isCancelled ? nil : Self.summarize($0) }
+                    .sorted { $0.lastActivityAt > $1.lastActivityAt }
+            }
+            let result = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+            guard !Task.isCancelled else { return }
+            projects = result
+        }
+    }
+
+    func rename(_ project: RecordingProjectSummary, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        project.session.updateProjectMetadata {
+            // An emptied field falls back to the folder name rather than
+            // leaving the project nameless.
+            $0.displayName = trimmed.isEmpty ? nil : trimmed
+        }
+        reload()
+    }
+
+    /// Removes the package, the History row, and any preview card together, so
+    /// no surface can disagree about whether a recording exists. The card goes
+    /// first, while its files are still on disk.
+    func delete(_ session: RecordingSession) {
+        RecordingSessionStore.deleteSession(session)
+        reload()
+    }
+
+    func delete(_ project: RecordingProjectSummary) {
+        delete(project.session)
+    }
+
+    func reveal(_ project: RecordingProjectSummary) {
+        NSWorkspace.shared.activateFileViewerSelecting([project.session.directoryURL])
+    }
+
+    // MARK: - Posters
+
+    /// A cached first frame, written into the package so the browser doesn't
+    /// decode video every time it opens.
+    static func poster(for session: RecordingSession) async -> NSImage? {
+        if let cached = NSImage(contentsOf: session.posterURL) {
+            return cached
+        }
+        // Prefer the flattened deliverable when there is one: it shows the
+        // background and camera, which is what the project actually looks like.
+        let source = session.existingFinalURL ?? session.screenURL
+        guard let image = await VideoPreviewImageLoader.thumbnail(at: source, maxPixelSize: 640) else {
+            return nil
+        }
+        writePoster(image, to: session.posterURL)
+        return image
+    }
+
+    private static func writePoster(_ image: NSImage, to url: URL) {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.72])
+        else {
+            return
+        }
+        try? jpeg.write(to: url, options: .atomic)
+    }
+
+    // MARK: - Summaries
+
+    nonisolated private static func summarize(_ session: RecordingSession) -> RecordingProjectSummary {
+        let manifest = session.loadCaptureManifest()
+        let metadata = session.loadProjectMetadata()
+        let folderCreatedAt = try? session.directoryURL
+            .resourceValues(forKeys: [.creationDateKey])
+            .creationDate
+        let createdAt = manifest?.createdAt ?? folderCreatedAt ?? Date.distantPast
+
+        return RecordingProjectSummary(
+            session: session,
+            displayName: session.displayName,
+            createdAt: createdAt,
+            duration: manifest?.duration ?? 0,
+            pixelSize: CGSize(
+                width: manifest?.pixelWidth ?? 0,
+                height: manifest?.pixelHeight ?? 0
+            ),
+            isSaved: session.hasSavedProject,
+            hasUnsavedDraft: session.hasUnsavedDraft,
+            lastOpenedAt: metadata?.lastOpenedAt
+        )
+    }
+}
+
+/// Knows which Studio windows are currently holding uncommitted edits, so
+/// quitting can say so.
+@MainActor
+final class StudioProjectRegistry {
+    static let shared = StudioProjectRegistry()
+
+    private var models: [ObjectIdentifier: WeakModel] = [:]
+
+    private struct WeakModel {
+        weak var model: RecordingStudioModel?
+    }
+
+    private init() {}
+
+    func register(_ model: RecordingStudioModel) {
+        models[ObjectIdentifier(model)] = WeakModel(model: model)
+    }
+
+    func unregister(_ model: RecordingStudioModel) {
+        models.removeValue(forKey: ObjectIdentifier(model))
+    }
+
+    func hasLoadedEditor(for url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        return models.values.contains {
+            guard let model = $0.model, model.isLoaded, !model.isAgentSession else { return false }
+            return model.sessionURL.standardizedFileURL.path == path
+        }
+    }
+
+    /// The model a Studio window is editing this project in, if one is open.
+    func editorModel(for url: URL) -> RecordingStudioModel? {
+        let path = url.standardizedFileURL.path
+        return models.values.lazy.compactMap(\.model).first {
+            $0.isLoaded && !$0.isAgentSession && $0.sessionURL.standardizedFileURL.path == path
+        }
+    }
+
+    var unsavedProjectCount: Int {
+        models.values.compactMap(\.model).filter(\.hasUnsavedChanges).count
+    }
+
+    /// Called before the app goes away. The autosave is debounced, so without
+    /// this a quit can drop the last fraction of a second of edits.
+    func flushDrafts() {
+        for model in models.values.compactMap(\.model) {
+            model.flushDraft()
+        }
+    }
+}

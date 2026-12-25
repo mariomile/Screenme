@@ -54,6 +54,23 @@ targets:
           subpath: Contents/Helpers
     scheme:
       testTargets: [ScreenmeTests, ScreenmeCLITests, ScreenmeUITests]
+  # The video editor, ported from Screendrop (CC0). It reaches the app only through StudioHost.
+  Studio:
+    type: framework
+    platform: macOS
+    deploymentTarget: "26.4"
+    sources:
+      - path: Sources/Studio
+        excludes: [LICENSE-Screendrop.txt]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.mariomiletta.Screenme.Studio
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
   screenme-cli:
     type: tool
     platform: macOS

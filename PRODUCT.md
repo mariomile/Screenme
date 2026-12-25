@@ -41,7 +41,7 @@ Order is Mario's stated frequency ranking (A, B, C), not an observed one. `[assu
 - A shared cloud service, teams, SSO: because it is a personal tool. `[doc:user-2026-10-20-screenme]` Upload & Copy Link to the user's own S3-compatible bucket is not this: it shipped on 2026-10-21 (see the amendment log).
 - Selling it, or shaping the roadmap around other users: Mario is the primary user; the code is open source so others can use and fork it as is. `[doc:user-2026-10-20-screenme]`
 - Cross-platform (Windows, Linux, web): because native macOS is the requirement. `[doc:user-2026-10-20-screenme]`
-- Feature parity with CleanShot: because "leggero" beats complete; each capability enters only when used.
+- Weight in use. Light means instant to capture and quiet when idle; features may be many as long as those two hold: idle memory and time to first capture stay within 10% of what they were before the work in `docs/plans/screendrop-level.md`. Accepted by Mario 2026-12-25, in place of "leggero beats complete".
 - ~~Screen Studio-style video editor with auto-zoom: Later.~~ Superseded: it shipped (background, auto zoom, smooth cursor, GPU export). `[code:Sources/Screenme/Recording/VideoEditorModel.swift]`
 
 ## Constraints

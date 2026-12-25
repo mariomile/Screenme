@@ -1,0 +1,245 @@
+//
+//  RecordingAudioExport.swift
+//  Screendrop
+//
+//  Audio-only export and audio replacement for Studio projects. Together
+//  they close the loop around speech-cleanup tools that offer no API
+//  (Adobe Podcast Enhance and friends): export the edited soundtrack, run
+//  it through the tool, drop the cleaned file back in, and re-export the
+//  video - without leaving Screendrop for ffmpeg and a second app.
+//
+//  The exported audio is the finished cut's soundtrack, so whatever comes
+//  back lines up with that cut. Studio remembers that alignment
+//  (`RecordingAudioSync`), and from then on the soundtrack is cut, trimmed
+//  and retimed with the picture like the recording's own audio.
+//
+
+import AVFoundation
+import Foundation
+import UniformTypeIdentifiers
+
+nonisolated enum RecordingAudioFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    /// AAC in an MP4 container. Screen recordings capture AAC already, so
+    /// this is transparent, and it keeps hour-long narration well under the
+    /// upload limits enhancement services impose.
+    case m4a
+    /// Uncompressed, for tools that accept nothing else.
+    case wav
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .m4a: "M4A"
+        case .wav: "WAV"
+        }
+    }
+
+    var fileExtension: String { rawValue }
+
+    var fileType: AVFileType {
+        switch self {
+        case .m4a: .m4a
+        case .wav: .wav
+        }
+    }
+
+    var writerSettings: [String: Any] {
+        switch self {
+        case .m4a:
+            [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: 192_000
+            ]
+        case .wav:
+            [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false
+            ]
+        }
+    }
+
+    /// What the import panel accepts. Enhancement services hand back MP3,
+    /// WAV, or M4A depending on the service and the plan.
+    static let importContentTypes: [UTType] = [.audio, .mp3, .wav, .mpeg4Audio, .aiff]
+}
+
+/// Renders the project's soundtrack on its own - the same audio the video
+/// export would carry, mixed and cut identically.
+nonisolated final class RecordingAudioExporter: @unchecked Sendable {
+    struct Configuration: Sendable {
+        let screenURL: URL
+        let clipTimeline: RecordingClipTimeline
+        /// A soundtrack standing in for the recording's own audio, and how
+        /// it lines up with the recording.
+        let replacementURL: URL?
+        var replacementSync: RecordingAudioSync?
+        let format: RecordingAudioFormat
+        var volume: Double = 1
+        /// Audio clips under the video, mixed in as the video export does.
+        var audioClips: [RecordingAudioClip] = []
+        var mediaDirectory: URL?
+    }
+
+    enum ExportError: LocalizedError {
+        case noAudioTrack
+        case writerFailed(Error?)
+
+        var errorDescription: String? {
+            switch self {
+            case .noAudioTrack:
+                "This recording has no audio to export."
+            case .writerFailed(let error):
+                error?.localizedDescription ?? "Writing the exported audio failed."
+            }
+        }
+    }
+
+    func export(
+        _ configuration: Configuration,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        let sourceAsset = AVURLAsset(url: configuration.screenURL)
+        let sourceDuration = try await sourceAsset.load(.duration).seconds
+        let timeline = configuration.clipTimeline.normalized(to: sourceDuration)
+        let duration = timeline.duration
+        guard duration >= RecordingClipSegment.minimumDuration else {
+            throw VideoTrimExportError.invalidRange
+        }
+
+        let sources = await StudioAudioSources.load(
+            screenAsset: sourceAsset,
+            replacementURL: configuration.replacementURL,
+            clips: configuration.audioClips,
+            mediaDirectory: configuration.mediaDirectory
+        )
+        let plan = StudioAudioPlan(
+            timeline: timeline,
+            sync: sources.replacement.isEmpty ? nil : configuration.replacementSync ?? .flat(over: timeline),
+            clips: configuration.audioClips,
+            volume: configuration.volume
+        )
+        let audio = StudioAudioComposer.makeComposition(plan: plan, sources: sources)
+        let tracks = try await audio.composition.loadTracks(withMediaType: .audio)
+        guard !tracks.isEmpty, !audio.layout.isEmpty else {
+            throw ExportError.noAudioTrack
+        }
+
+        let reader = try AVAssetReader(asset: audio.composition)
+        reader.timeRange = CMTimeRange(
+            start: .zero,
+            duration: CMTime(seconds: duration, preferredTimescale: 600)
+        )
+        let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: nil)
+        output.audioMix = StudioAudioComposer.mix(for: audio.layout, plan: plan)
+        output.alwaysCopiesSampleData = false
+        reader.add(output)
+
+        let outputURL = Self.temporaryOutputURL(pathExtension: configuration.format.fileExtension)
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: configuration.format.fileType)
+        let input = AVAssetWriterInput(
+            mediaType: .audio,
+            outputSettings: configuration.format.writerSettings
+        )
+        input.expectsMediaDataInRealTime = false
+        writer.add(input)
+
+        guard reader.startReading() else {
+            throw reader.error ?? ExportError.writerFailed(nil)
+        }
+        guard writer.startWriting() else {
+            throw ExportError.writerFailed(writer.error)
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        do {
+            while let sampleBuffer = output.copyNextSampleBuffer() {
+                try Task.checkCancellation()
+                while !input.isReadyForMoreMediaData {
+                    try Task.checkCancellation()
+                    try await Task.sleep(nanoseconds: 2_000_000)
+                }
+                guard input.append(sampleBuffer) else {
+                    throw ExportError.writerFailed(writer.error)
+                }
+                let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+                if time.isFinite {
+                    progress(min(0.98, max(0, time / duration)))
+                }
+            }
+            if reader.status == .failed {
+                throw reader.error ?? ExportError.writerFailed(nil)
+            }
+        } catch {
+            reader.cancelReading()
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+
+        input.markAsFinished()
+        await withCheckedContinuation { continuation in
+            writer.finishWriting {
+                continuation.resume()
+            }
+        }
+        guard writer.status == .completed else {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw ExportError.writerFailed(writer.error)
+        }
+        progress(1)
+        return outputURL
+    }
+
+    private static func temporaryOutputURL(pathExtension: String) -> URL {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("Screenme", isDirectory: true)
+            .appendingPathComponent("StudioExports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(pathExtension)
+    }
+}
+
+/// A soundtrack imported to stand in for the recording's own audio, with
+/// its track resolved once so Studio can rebuild the player item
+/// synchronously while the user drags a trim handle.
+nonisolated struct RecordingReplacementAudio {
+    let url: URL
+    /// The file's name as the user chose it, for the inspector.
+    let displayName: String
+    /// Held because a track doesn't keep its asset alive, and a track whose
+    /// asset is gone fails every insert into a composition.
+    let asset: AVURLAsset
+    let track: AVAssetTrack
+    /// The part of the file that holds sound.
+    let range: CMTimeRange
+    let duration: TimeInterval
+
+    /// Resolves a picked file, or nil when it carries no audio.
+    static func load(url: URL, displayName: String) async -> RecordingReplacementAudio? {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+              let duration = try? await asset.load(.duration).seconds,
+              let range = try? await track.load(.timeRange),
+              duration.isFinite, duration > 0 else {
+            return nil
+        }
+        return RecordingReplacementAudio(
+            url: url,
+            displayName: displayName,
+            asset: asset,
+            track: track,
+            range: range,
+            duration: duration
+        )
+    }
+}
