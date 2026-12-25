@@ -5,7 +5,8 @@ import SwiftUI
 /// toasts, HUDs, recording controls, the self-timer, pins and the picker.
 /// It joins every Space and full-screen app, and showing it never activates Screenme.
 class FloatingPanel: NSPanel {
-    private let allowsKey: Bool
+    /// Whether the panel can take the keyboard. The recording bar gives it up once the recording starts.
+    var allowsKey: Bool
 
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }

@@ -1,6 +1,6 @@
 //
 //  Motion.swift
-//  Screendrop
+//  Ported from Screendrop (CC0).
 //
 //  The app's motion vocabulary. Springs may bounce, but a bounce is measured
 //  in points, not percent: a spring overshoots by a fixed share of the

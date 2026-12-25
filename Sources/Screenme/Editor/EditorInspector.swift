@@ -239,7 +239,7 @@ private struct ColorSwatches: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            ForEach(Array(Palette.presets.enumerated()), id: \.offset) { _, color in
+            ForEach(Array(DrawingColors.presets.enumerated()), id: \.offset) { _, color in
                 Button {
                     c.updateStyle { $0.color = color }
                 } label: {

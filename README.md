@@ -3,7 +3,7 @@
 A lightweight, native macOS capture tool. Capture, drop it where it goes, move on.
 
 - **Capture area or window** (`⇧⌘4`): drag to select an area, or click to grab the highlighted window. A window is copied to the clipboard right away, an area when you are done drawing on it.
-- **Quick Access overlay**: every capture shows up bottom-left. Drag it into any app, or hover for Copy and Save.
+- **Quick Access overlay**: every capture shows up bottom-left. Drag it into any app, or hover for Copy for AI (Report for AI on a recording), Copy, Save and the rest. A stack of captures tucks into a handle at the screen edge.
 - **Draw on an area right where you captured it**: after Capture Area the picture stays in place with the drawing tools under it. Draw, press Return, paste. Esc closes without copying and keeps the capture in History; Open in Editor carries on in the editor window. Settings > Screenshots turns it off and picks which tools the toolbars show.
 - **Annotations stay editable**: reopen a capture from History or Quick Access and everything is still there.
 - **Before & After**: select two screenshots in History, or right-click a Quick Access card and choose Before & After (it pairs the card with the previous screenshot), to get one image labelled Before and After for PRs, bug reports and feedback.
@@ -65,7 +65,7 @@ About 20 MB on disk (one app for Apple silicon and Intel Macs), no dependencies,
 
 ## Build
 
-Requires macOS 15+, Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and, for the first install, OpenSSL 3 or later (`brew install openssl@3`; the `openssl` in macOS is LibreSSL, which cannot make the signing certificate).
+Requires macOS 26.4+, Xcode 26.4+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and, for the first install, OpenSSL 3 or later (`brew install openssl@3`; the `openssl` in macOS is LibreSSL, which cannot make the signing certificate).
 
 ```bash
 ./scripts/install.sh
@@ -186,4 +186,4 @@ Captures are kept in `~/Library/Application Support/Screenme/Captures` until you
 
 MIT
 
-The video editor in `Sources/Studio` is ported from [Screendrop](https://github.com/fayazara/Screendrop) by Fayaz Ahmed (CC0). Its click and key sounds are MIT, by Josh Comeau.
+The video editor in `Sources/Studio` and the look in `Sources/Look` are ported from [Screendrop](https://github.com/fayazara/Screendrop) by Fayaz Ahmed (CC0). The video editor's click and key sounds are MIT, by Josh Comeau.

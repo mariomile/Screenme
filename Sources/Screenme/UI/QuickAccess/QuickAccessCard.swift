@@ -10,7 +10,8 @@ final class QuickAccessCard: NSObject {
     let model: CardModel
     let panel: FloatingPanel
     let size: CGSize
-    let screen: NSScreen
+    /// The display the card is on; `QuickAccess` renews it when displays change.
+    var screen: NSScreen
     private unowned let owner: QuickAccess
 
     /// Where the card settles in the stack.
@@ -18,6 +19,8 @@ final class QuickAccessCard: NSObject {
     /// -1 when the card sits at the left edge, 1 at the right edge.
     private(set) var edgeSign: CGFloat = -1
     private(set) var isDismissing = false
+    /// True while the stack is tucked into its handle: the card waits past the screen edge, off screen.
+    private(set) var isTucked = false
     /// True while a swipe owns the position.
     private var isHeld = false
 
@@ -65,7 +68,21 @@ final class QuickAccessCard: NSObject {
         self.rest = rest
         self.edgeSign = edgeSign
         guard !isHeld else { return }
-        move(to: rest)
+        move(to: isTucked ? hiddenPlace : rest)
+    }
+
+    private var hiddenPlace: CGPoint { CGPoint(x: rest.x + edgeSign * size.width * 1.2, y: rest.y) }
+
+    /// Slides the card out past the edge with its stack, or back in.
+    func setTucked(_ tucked: Bool) {
+        guard isTucked != tucked, !isDismissing else { return }
+        isTucked = tucked
+        isHeld = false
+        // A window that leaves the screen under the pointer never hears it left.
+        if tucked { model.hovering = false }
+        if !tucked { panel.orderFrontRegardless() }
+        move(to: tucked ? hiddenPlace : rest)
+        if tucked { cancelAutoClose() } else { scheduleAutoClose() }
     }
 
     /// Shows the card just past the screen edge and springs it in.
@@ -166,9 +183,10 @@ final class QuickAccessCard: NSObject {
 
     private func move(to point: CGPoint) {
         target = point
-        guard link == nil, let view = panel.contentView else { return }
+        guard link == nil else { return }
         lastTick = CACurrentMediaTime()
-        let link = view.displayLink(target: self, selector: #selector(tick))
+        // The screen's link, not the view's: that one stops for a window past the edge, and a tucked card would stay there.
+        let link = screen.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -187,6 +205,7 @@ final class QuickAccessCard: NSObject {
             owner.remove(self)
         } else if origin == target && velocity == .zero {
             stopMotion()
+            if isTucked { panel.orderOut(nil) }
         }
     }
 
@@ -220,7 +239,7 @@ final class QuickAccessCard: NSObject {
     private func scheduleAutoClose() {
         cancelAutoClose()
         let seconds = Prefs[Pref.quickAccessAutoClose]
-        guard seconds > 0, !model.hovering, !model.dragging, !isDismissing else { return }
+        guard seconds > 0, !model.hovering, !model.dragging, !isDismissing, !isTucked else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.model.hovering, !self.model.dragging else { return }

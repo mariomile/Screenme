@@ -8,8 +8,6 @@ struct RecordingPane: View {
     @AppStorage(Pref.recordingWebcam.name) private var webcam = Pref.recordingWebcam.defaultValue
     @AppStorage(Pref.recordingQuality.name) private var quality = Pref.recordingQuality.defaultValue
     @AppStorage(Pref.recordingFormat.name) private var format = Pref.recordingFormat.defaultValue
-    @AppStorage(Pref.speechLanguage.name) private var speechLanguage = Pref.speechLanguage.defaultValue
-    @State private var speechLanguages: [String] = []
     @ObservedObject private var permissions = Permissions.shared
     @State private var devices: [AVCaptureDevice] = []
 
@@ -70,14 +68,7 @@ struct RecordingPane: View {
                         permissionHint("Microphone access is off.", .microphone)
                     }
                 }
-                Picker("Spoken language", selection: $speechLanguage) {
-                    Text("System language").tag("")
-                    Divider()
-                    ForEach(speechLanguages, id: \.self) { code in
-                        Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
-                    }
-                }
-                .help("The language you speak in recordings, for the transcript in Report for AI and Annotate for AI. It is transcribed on this Mac.")
+                SpokenLanguagePicker()
                 PrefToggle("Record system audio", Pref.recordingSystemAudio)
                 Toggle("Show webcam", isOn: $webcam)
                 if webcam && !permissions.isGranted(.camera) {
@@ -86,11 +77,6 @@ struct RecordingPane: View {
             }
         }
         .formStyle(.grouped)
-        .task {
-            speechLanguages = await Transcription.languages().sorted {
-                (Locale.current.localizedString(forIdentifier: $0) ?? $0) < (Locale.current.localizedString(forIdentifier: $1) ?? $1)
-            }
-        }
         .polling(every: 2) {
             permissions.refresh()
             devices = InputDevices.microphones()

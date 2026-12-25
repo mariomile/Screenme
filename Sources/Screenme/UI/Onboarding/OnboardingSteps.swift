@@ -5,35 +5,24 @@ import SwiftUI
 
 struct WelcomeStep: View {
     var body: some View {
-        VStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 92, height: 92)
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
-            Text("Welcome to Screenme")
-                .font(.system(size: 30, weight: .bold))
-            Text("A fast, native way to capture your screen. Set it up in a minute.")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            GroupCard {
-                feature("camera.viewfinder", .blue, "Capture anything", "Areas, windows, full screens and scrolling pages.")
-                feature("record.circle.fill", .red, "Record and share", "Screen recordings with audio, trimmed or exported as GIF.")
-                feature("text.viewfinder", .teal, "Copy text from anywhere", "On-device text recognition and QR codes.")
+        StepPage(title: "Welcome to Screenme",
+                 subtitle: "Capture your screen and hand it to an agent. Set it up in a minute.") {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                feature("camera.viewfinder", "Capture anything", "Areas, windows, screens and long pages.")
+                feature("video.fill", "Record and share", "Video with your voice, or a GIF.")
+                feature("sparkles", "Show an agent what to fix", "Talk and draw, then paste the report.")
             }
-            .padding(.top, 8)
+            .padding(.top, Space.m)
         }
-        .padding(.top, 48)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func feature(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
-        HStack(spacing: 12) {
-            SymbolTile(symbol: symbol, color: color, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(detail).font(.system(size: 13)).foregroundStyle(.secondary)
+    private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: Space.l) {
+            RowSymbol(symbol)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(title).font(.dsHeadline)
+                Text(detail).foregroundStyle(Palette.secondaryLabel)
             }
-            Spacer()
         }
     }
 }
@@ -45,50 +34,33 @@ struct ScreenRecordingStep: View {
     @ObservedObject private var permissions = Permissions.shared
 
     var body: some View {
-        StepPage(symbol: "rectangle.dashed.badge.record", color: .blue,
-                 title: "Allow Screen Recording",
+        StepPage(title: "Allow Screen Recording",
                  subtitle: "macOS asks for this before any app can capture the screen. Screenme never sends your screen anywhere.") {
             if permissions.isGranted(.screenRecording) {
-                GroupCard {
-                    HStack(spacing: 12) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 28)).foregroundStyle(.green)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Screen Recording is on").font(.system(size: 15, weight: .semibold))
-                            Text("You can continue.").foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                }
-                .transition(.scale(scale: 0.96).combined(with: .opacity))
+                GroupCard { StatusLabel(text: "Screen Recording is on", tone: .good, font: .body) }
+                    .transition(.popIn)
             } else {
                 GroupCard {
-                    instruction(1, "Click Open System Settings.")
+                    instruction(1, "Open System Settings.")
                     instruction(2, "Turn on Screenme under Screen & System Audio Recording.")
-                    instruction(3, "Come back here and click Relaunch.")
+                    instruction(3, "Come back here and relaunch.")
                 }
-                HStack(spacing: 10) {
-                    Button("Open System Settings") { Permission.screenRecording.request() }
-                        .buttonStyle(.borderedProminent)
-                    Button("I turned it on: Relaunch") { state.relaunch() }
+                HStack(spacing: GlassMetrics.gap) {
+                    GlassCapsuleButton(title: "Open System Settings") { Permission.screenRecording.request() }
+                    GlassCapsuleButton(title: "Relaunch") { state.relaunch() }
                 }
-                .controlSize(.large)
-                Text("macOS applies the new permission only to a fresh launch, so Screenme restarts and brings you back here.")
-                    .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 440)
+                Text("macOS applies the permission only to a fresh launch. Screenme restarts and brings you back here.")
+                    .font(.dsCaption).foregroundStyle(Palette.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .animation(.spring(duration: 0.4, bounce: 0.15), value: permissions.isGranted(.screenRecording))
+        .motion(value: permissions.isGranted(.screenRecording))
         .polling(every: 0.8) { Permissions.shared.refresh() }
     }
 
     private func instruction(_ number: Int, _ text: String) -> some View {
-        HStack(spacing: 10) {
-            Text("\(number)")
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Color.accentColor, in: Circle())
-            Text(text).font(.system(size: 13.5))
-            Spacer()
+        HStack(alignment: .firstTextBaseline, spacing: Space.l) {
+            Text("\(number)").font(.dsNumeric).foregroundStyle(Palette.secondaryLabel)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -98,35 +70,34 @@ struct ScreenRecordingStep: View {
 struct ShortcutsStep: View {
     @ObservedObject private var shortcuts = ShortcutsModel.shared
 
-    private let actions: [ShortcutAction] = [.allInOne, .captureText, .captureFullscreen, .captureArea, .recordScreen]
+    private let actions: [ShortcutAction] = [.allInOne, .captureArea, .captureFullscreen, .captureText, .recordScreen, .annotateForAI]
 
     var body: some View {
-        StepPage(symbol: "command", color: .orange,
-                 title: "Your screenshot shortcuts",
-                 subtitle: "Screenme replaces the macOS screenshot shortcuts, so ⇧⌘3, ⇧⌘4 and ⇧⌘5 open Screenme instead. You can change any of them later in Settings.") {
+        StepPage(title: "Your shortcuts",
+                 subtitle: "Screenme takes over the macOS screenshot keys. You can change any of them later in Settings.") {
             GroupCard {
                 ForEach(actions) { action in row(action) }
             }
-
-            GroupCard {
-                MacOSShortcutsBlock(listsEach: false)
+            // Each screenshot app that is running adds a row.
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    MacOSShortcutsBlock(listsEach: false)
+                    RivalAppsBlock()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            RivalAppsBlock()
-                .frame(maxWidth: 520)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .onAppear { shortcuts.refresh() }
     }
 
     private func row(_ action: ShortcutAction) -> some View {
         let status = shortcuts.status(for: action)
-        return HStack(spacing: 10) {
-            Image(systemName: action.symbol).frame(width: 20).foregroundStyle(.secondary)
-            Text(action.title).font(.system(size: 13.5))
+        return HStack(spacing: Space.m) {
+            Text(action.title)
             Spacer()
+            if status.isWarning { StatusLabel(text: status.shortText, tone: status.tone, font: .dsCaption).lineLimit(1) }
             if let combo = shortcuts.combo(for: action) { KeyCaps(combo: combo, size: 11) }
-            StatusLabel(text: status.shortText, tone: status.tone, font: .caption)
-                .lineLimit(1)
         }
     }
 }
@@ -135,14 +106,11 @@ struct ShortcutsStep: View {
 
 struct OptionalPermissionsStep: View {
     var body: some View {
-        StepPage(symbol: "lock.open.fill", color: .green,
-                 title: "Optional permissions",
-                 subtitle: "Only some features need these. Allow what you plan to use, skip the rest. You can change them anytime in Settings.") {
+        StepPage(title: "Optional permissions",
+                 subtitle: "Only some features need these. Allow what you plan to use and skip the rest.") {
             GroupCard {
                 PermissionRow(permission: .microphone)
-                Divider()
                 PermissionRow(permission: .camera)
-                Divider()
                 PermissionRow(permission: .accessibility)
             }
         }
@@ -154,21 +122,22 @@ struct OptionalPermissionsStep: View {
 
 struct PreferencesStep: View {
     var body: some View {
-        StepPage(symbol: "slider.horizontal.3", color: .purple,
-                 title: "Make it yours",
-                 subtitle: "What should happen after you take a screenshot? These are all editable in Settings.") {
+        StepPage(title: "Make it yours",
+                 subtitle: "All of this is in Settings too.") {
             Form {
                 Section {
                     LaunchAtLoginToggle()
                     SaveFolderRow()
+                    SpokenLanguagePicker()
                 }
                 AfterCaptureSection(title: "After a screenshot", showsFooter: false)
             }
             .formStyle(.grouped)
+            .toggleStyle(.switch)
             .scrollContentBackground(.hidden)
-            .frame(maxWidth: 540)
+            // A grouped form insets its cards; this puts them back on the page's edge.
+            .padding(.horizontal, -Space.xxl)
         }
-        .padding(.top, -8)
     }
 }
 
@@ -176,45 +145,45 @@ struct PreferencesStep: View {
 
 struct DoneStep: View {
     @ObservedObject private var shortcuts = ShortcutsModel.shared
-    @State private var appeared = false
+
+    private static let agentCommand = "claude mcp add screenme -- /Applications/Screenme.app/Contents/Helpers/screenme mcp"
 
     private var combo: KeyCombo? { shortcuts.combo(for: .captureArea) }
 
     var body: some View {
-        StepPage(symbol: nil,
-                 title: "You are all set",
+        StepPage(title: "You are all set",
                  subtitle: "Screenme lives in your menu bar. Take your first capture now.") {
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle().fill(Color.green.opacity(0.15)).frame(width: 96, height: 96)
-                        .scaleEffect(appeared ? 1 : 0.6)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 42, weight: .bold))
-                        .foregroundStyle(.green)
-                        .scaleEffect(appeared ? 1 : 0.3)
-                }
+            GroupCard {
                 if let combo {
-                    VStack(spacing: 8) {
-                        Text("Press \(combo.display) to try it").font(.system(size: 16, weight: .semibold))
-                        KeyCaps(combo: combo, size: 18)
+                    HStack {
+                        Text("Capture an area")
+                        Spacer()
+                        KeyCaps(combo: combo, size: 14)
                     }
                     if shortcuts.system.macOSShortcut(using: combo) != nil {
-                        VStack(spacing: 8) {
-                            Text("macOS still owns this shortcut. Take it over in Settings, or use the Screenme icon in the menu bar.")
-                                .font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center).frame(maxWidth: 420)
-                            Button("Open Shortcuts Settings") { SettingsWindow.show(tab: .shortcuts) }
-                        }
+                        StatusLabel(text: "macOS still uses this shortcut", tone: .warning)
+                        GlassCapsuleButton(title: "Open Shortcuts Settings") { SettingsWindow.show(tab: .shortcuts) }
                     }
                 } else {
-                    Text("Use the Screenme icon in the menu bar to start a capture.").foregroundStyle(.secondary)
+                    Text("Use the Screenme icon in the menu bar to start a capture.")
                 }
-                Button("Open Settings") { SettingsWindow.show() }
-                    .buttonStyle(.link)
+            }
+            GroupCard {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text("Connect your agent").font(.dsHeadline)
+                    Text("Lets Claude Code take captures and read reports by itself. Paste this in a terminal:")
+                        .foregroundStyle(Palette.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(Self.agentCommand)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                GlassCapsuleButton(title: "Copy Command", systemImage: "doc.on.doc") {
+                    Clipboard.copyText(Self.agentCommand)
+                    Toast.show("Command copied", symbol: "doc.on.clipboard")
+                }
             }
         }
-        .onAppear {
-            Prefs[Pref.onboardingDone] = true
-            withAnimation(.spring(duration: 0.6, bounce: 0.35).delay(0.1)) { appeared = true }
-        }
+        .onAppear { Prefs[Pref.onboardingDone] = true }
     }
 }

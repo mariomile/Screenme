@@ -25,11 +25,15 @@ final class RecordingUITests: ScreenmeUITestCase {
         prefs["recordingFormat"] = "gif"
         launch()
         run("record-screen", area: CGRect(x: 200, y: 200, width: 320, height: 200))
-        sleep(2)
+        // Only frames that change are written, so something has to move: the pointer.
+        for step in 0..<20 {
+            CGWarpMouseCursorPosition(CGPoint(x: 220 + step * 14, y: 300))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
         run("record-screen")
         let file = waitForCaptures(1, ofType: "gif", timeout: 30)[0]
-        let source = try! XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
-        XCTAssertGreaterThan(CGImageSourceGetCount(source), 5, "an animation, not a still")
+        // The file appears when its first bytes are written: wait for the finished animation.
+        XCTAssertTrue(eventually { CGImageSourceCreateWithURL(file as CFURL, nil).map(CGImageSourceGetCount) ?? 0 > 5 }, "an animation, not a still")
         XCTAssertTrue(eventually { self.newCaptures().allSatisfy { $0.pathExtension == "gif" } }, "the intermediate video is removed")
     }
 

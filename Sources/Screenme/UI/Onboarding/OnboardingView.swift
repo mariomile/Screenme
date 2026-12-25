@@ -9,7 +9,7 @@ enum OnboardingWindow {
 
     static func show() {
         placeStep()
-        WindowPresenter.shared.show("onboarding", title: "Welcome to Screenme", size: CGSize(width: 700, height: 580),
+        WindowPresenter.shared.show("onboarding", title: "Welcome to Screenme", size: OnboardingView.size,
                                     style: [.titled, .closable, .fullSizeContentView]) {
             OnboardingView()
         }
@@ -43,6 +43,8 @@ struct OnboardingView: View {
     @ObservedObject private var permissions = Permissions.shared
     @State private var forward = true
 
+    static let size = CGSize(width: 460, height: 640)
+
     private var step: Int { min(max(storedStep, 0), OnboardingWindow.stepCount - 1) }
     private var isLast: Bool { step == OnboardingWindow.stepCount - 1 }
 
@@ -60,30 +62,29 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                page
-                    .id(step)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                        removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
-                    ))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-
+        VStack(alignment: .leading, spacing: 0) {
+            // Large on the first page, a small mark in the corner after it.
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: step == 0 ? 96 : 36, height: step == 0 ? 96 : 36)
+                // The icon's own margin, so its edge lines up with the text.
+                .padding(.leading, step == 0 ? -9 : -3)
+                .padding(.top, step == 0 ? 56 : 28)
+                .padding(.bottom, step == 0 ? Space.xxl : Space.xxxl)
+                .accessibilityHidden(true)
+            page
+                .id(step)
+                .transition(.asymmetric(
+                    insertion: .offset(x: forward ? 24 : -24).combined(with: AnyTransition(.blurReplace)),
+                    removal: .opacity.animation(.fade)
+                ))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             footer
         }
-        .frame(width: 700, height: 580)
-        .background(background)
-    }
-
-    private var background: some View {
-        ZStack {
-            Color(nsColor: .windowBackgroundColor)
-            RadialGradient(colors: [Color.accentColor.opacity(0.14), .clear], center: .top, startRadius: 20, endRadius: 420)
-        }
-        .ignoresSafeArea()
+        .padding(.horizontal, 36)
+        .padding(.bottom, Space.xxxl)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(Palette.panel.ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -101,40 +102,33 @@ struct OnboardingView: View {
     // MARK: Footer
 
     private var footer: some View {
-        HStack {
-            Button("Back") { go(step - 1) }
-                .opacity(step == 0 ? 0 : 1)
-                .disabled(step == 0)
-            Spacer()
-            HStack(spacing: 7) {
+        HStack(spacing: Space.l) {
+            if step > 0 {
+                GlassCapsuleButton(title: "Back", height: GlassMetrics.actionHeight) { go(step - 1) }
+            }
+            HStack(spacing: Space.s) {
                 ForEach(0..<OnboardingWindow.stepCount, id: \.self) { index in
                     Capsule()
-                        .fill(index == step ? Color.accentColor : Color.primary.opacity(index < step ? 0.35 : 0.15))
-                        .frame(width: index == step ? 20 : 7, height: 7)
+                        .fill(index == step ? Palette.accent : Palette.strongHairline)
+                        .frame(width: index == step ? 18 : 6, height: 6)
                 }
             }
-            .animation(.spring(duration: 0.4, bounce: 0.2), value: step)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(step + 1) of \(OnboardingWindow.stepCount)")
             Spacer()
-            Button(primaryTitle) {
+            GlassCapsuleButton(title: primaryTitle, height: GlassMetrics.actionHeight, isProminent: true) {
                 if isLast { finish() } else { go(step + 1) }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(!canContinue)
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 18)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .padding(.top, Space.xl)
     }
 
     private func go(_ target: Int) {
         let clamped = min(max(target, 0), OnboardingWindow.stepCount - 1)
         forward = clamped > step
-        withAnimation(.spring(duration: 0.45, bounce: 0.1)) { storedStep = clamped }
+        withAnimation(.panelIfAllowed) { storedStep = clamped }
     }
 
     private func finish() {
@@ -146,35 +140,22 @@ struct OnboardingView: View {
 
 // MARK: - Shared page layout
 
+/// A step's title, one line on why it is there, and its controls, all on one left edge.
 struct StepPage<Content: View>: View {
-    var symbol: String?
-    var color: Color = .accentColor
     let title: String
     let subtitle: String
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: 14) {
-            if let symbol {
-                SymbolTile(symbol: symbol, color: color, size: 60)
-                    .shadow(color: color.opacity(0.35), radius: 10, y: 4)
+        VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text(title).font(.system(size: 24, weight: .bold))
+                Text(subtitle)
+                    .foregroundStyle(Palette.secondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text(title)
-                .font(.system(size: 28, weight: .bold))
-                .multilineTextAlignment(.center)
-            Text(subtitle)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 480)
             content
-                .padding(.top, 6)
         }
-        .padding(.horizontal, 40)
-        .padding(.top, 48)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -183,10 +164,9 @@ struct GroupCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
-            .padding(14)
-            .frame(maxWidth: 520, alignment: .leading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        VStack(alignment: .leading, spacing: Space.l) { content }
+            .padding(Space.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }

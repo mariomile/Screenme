@@ -30,7 +30,7 @@ final class EditSidecarTests: PrefsSandboxTestCase {
 
     @MainActor private func addBox(_ controller: EditorController, at x: CGFloat) {
         controller.perform { state in
-            var box = Annotation(kind: .rectangle, style: ToolStyle(color: Palette.red), at: CGPoint(x: x, y: 2))
+            var box = Annotation(kind: .rectangle, style: ToolStyle(color: DrawingColors.red), at: CGPoint(x: x, y: 2))
             box.shape = .box(CGRect(x: x, y: 2, width: 10, height: 8))
             state.annotations.append(box)
         }
@@ -40,26 +40,26 @@ final class EditSidecarTests: PrefsSandboxTestCase {
     /// background and spotlight dim.
     static func richState() -> EditState {
         var state = EditState(cropRect: CGRect(x: -10, y: 4, width: 120, height: 90))
-        var arrow = Annotation(kind: .arrow, style: ToolStyle(color: Palette.blue, shadow: true), at: CGPoint(x: 1, y: 2))
+        var arrow = Annotation(kind: .arrow, style: ToolStyle(color: DrawingColors.blue, shadow: true), at: CGPoint(x: 1, y: 2))
         arrow.shape = .segment(p0: CGPoint(x: 1, y: 2), p1: CGPoint(x: 30.5, y: 40), bend: 0.25)
         arrow.style.curved = true
         arrow.note = "Make this button bigger"
-        var box = Annotation(kind: .rectangle, style: ToolStyle(color: Palette.green), at: .zero)
+        var box = Annotation(kind: .rectangle, style: ToolStyle(color: DrawingColors.green), at: .zero)
         box.shape = .box(CGRect(x: 5, y: 6, width: 20, height: 10))
         box.style.filled = true
         box.style.opacity = 0.4
-        var pen = Annotation(kind: .pen, style: ToolStyle(color: Palette.purple), at: .zero)
+        var pen = Annotation(kind: .pen, style: ToolStyle(color: DrawingColors.purple), at: .zero)
         pen.shape = .stroke([CGPoint(x: 1, y: 1), CGPoint(x: 2, y: 3), CGPoint(x: 4, y: 9)])
-        var counter = Annotation(kind: .counter, style: ToolStyle(color: Palette.red), at: CGPoint(x: 50, y: 60))
+        var counter = Annotation(kind: .counter, style: ToolStyle(color: DrawingColors.red), at: CGPoint(x: 50, y: 60))
         counter.style.sizeIndex = 2
-        var text = Annotation(kind: .text, style: ToolStyle(color: Palette.ink, fontSize: 31), at: .zero)
+        var text = Annotation(kind: .text, style: ToolStyle(color: DrawingColors.ink, fontSize: 31), at: .zero)
         text.shape = .label(origin: CGPoint(x: 8, y: 9), text: "Hello\nworld")
         text.style.weight = .heavy
         text.style.backdrop = .pill
-        var spot = Annotation(kind: .spotlight, style: ToolStyle(color: Palette.red), at: .zero)
+        var spot = Annotation(kind: .spotlight, style: ToolStyle(color: DrawingColors.red), at: .zero)
         spot.shape = .box(CGRect(x: 40, y: 40, width: 30, height: 20))
         spot.style.ellipseSpot = true
-        var blur = Annotation(kind: .blur, style: ToolStyle(color: Palette.red, intensity: 0.8), at: .zero)
+        var blur = Annotation(kind: .blur, style: ToolStyle(color: DrawingColors.red, intensity: 0.8), at: .zero)
         blur.shape = .box(CGRect(x: 0, y: 0, width: 12, height: 12))
         state.annotations = [arrow, box, pen, counter, text, spot, blur]
         state.outputScale = 0.5
@@ -162,7 +162,7 @@ final class EditSidecarTests: PrefsSandboxTestCase {
         XCTAssertEqual(decoded.state.annotations.map(\.shape), state.annotations.map(\.shape))
         XCTAssertEqual(decoded.state.annotations.map(\.style.color), state.annotations.map(\.style.color))
         XCTAssertEqual(decoded.state.annotations.map(\.note), Array(repeating: "", count: state.annotations.count))
-        XCTAssertEqual(decoded.state.annotations.first?.style.fontSize, ToolStyle(color: Palette.red).fontSize)
+        XCTAssertEqual(decoded.state.annotations.first?.style.fontSize, ToolStyle(color: DrawingColors.red).fontSize)
         XCTAssertEqual(decoded.state.outputScale, defaults.outputScale)
         XCTAssertEqual(decoded.state.background, defaults.background)
         XCTAssertEqual(decoded.state.spotlightDim, defaults.spotlightDim)

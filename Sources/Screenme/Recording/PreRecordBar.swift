@@ -17,12 +17,44 @@ final class PreRecordUI: ObservableObject {
     @Published private(set) var microphones: [AVCaptureDevice] = []
     @Published private(set) var cameras: [AVCaptureDevice] = []
 
+    /// What the bar can record.
+    enum Source: CaseIterable, Identifiable {
+        case screen, window, area
+
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .screen: "Screen"
+            case .window: "Window"
+            case .area: "Area"
+            }
+        }
+    }
+
+    enum Outcome {
+        /// Record with these settings. The caller now owns the camera preview and the bar, still on screen.
+        case record(RecordingSettings, WebcamBubble?, RecordingBar)
+        /// The user wants to record something else: pick it and show the bar again.
+        case pick(Source)
+        case cancel
+    }
+
+    private enum Choice { case record, pick(Source), cancel }
+
     private let target: CaptureTarget
+    /// What `target` is, lit in the bar.
+    var source: Source {
+        switch target {
+        case .display: .screen
+        case .window: .window
+        case .area: .area
+        }
+    }
     private var dimmer: AreaDimmer?
-    private var barPanel: FloatingPanel?
+    private var bar: RecordingBar?
     private var keyMonitor: Any?
     private var escape: TemporaryHotKey?
-    private var continuation: CheckedContinuation<Bool, Never>?
+    private var continuation: CheckedContinuation<Choice, Never>?
     /// The camera preview. The recording takes it over.
     private var webcam: WebcamBubble?
 
@@ -59,9 +91,8 @@ final class PreRecordUI: ObservableObject {
         return bubble
     }
 
-    /// Shows the bar until the user records or cancels, then removes it. Returns the settings to record with and
-    /// the camera preview, which the caller now owns; nil when the user cancelled.
-    func run() async -> (RecordingSettings, WebcamBubble?)? {
+    /// Shows the bar until the user records, picks another source or cancels. It stays up only for a recording.
+    func run() async -> Outcome {
         let frame = target.cocoaFrame
         let screen = Placement.screen(for: target)
 
@@ -69,35 +100,39 @@ final class PreRecordUI: ObservableObject {
         dimmer.show()
         self.dimmer = dimmer
 
-        let view = NSHostingView(rootView: PreRecordBar(model: self,
-                                                        record: { [weak self] in self?.finish(record: true) },
-                                                        cancel: { [weak self] in self?.finish(record: false) }))
-        let size = view.fittingSize
-        let panel = FloatingPanel(frame: Placement.barFrame(size: size, near: frame, on: screen), level: .popUpMenu, canBeKey: true)
-        panel.isMovableByWindowBackground = true
-        panel.contentView = view
-        panel.present(makeKey: true)
-        barPanel = panel
+        let bar = RecordingBar(PreRecordBar(model: self,
+                                            record: { [weak self] in self?.finish(.record) },
+                                            pick: { [weak self] in self?.finish(.pick($0)) },
+                                            cancel: { [weak self] in self?.finish(.cancel) }),
+                               near: frame, on: screen, takesKeyboard: true)
+        self.bar = bar
         FocusKeeper.activateSelf()
 
         installKeyMonitors()
         setWebcam(settings.webcam)
 
-        let record = await withCheckedContinuation { continuation = $0 }
+        let choice = await withCheckedContinuation { continuation = $0 }
         removeKeyMonitors()
-        barPanel?.dismiss()
-        barPanel = nil
+        self.bar = nil
         self.dimmer?.close()
         self.dimmer = nil
 
         let webcam = self.webcam
         self.webcam = nil
         webcam?.onResize = nil
-        guard record else {
+        switch choice {
+        case .record:
+            bar.settle()
+            return .record(settings, webcam, bar)
+        case .pick(let source):
+            bar.close()
             webcam?.close()
-            return nil
+            return .pick(source)
+        case .cancel:
+            bar.close()
+            webcam?.close()
+            return .cancel
         }
-        return (settings, webcam)
     }
 
     func refreshDevices() {
@@ -139,15 +174,15 @@ final class PreRecordUI: ObservableObject {
         if on, !Permission.accessibility.isGranted { Permission.accessibility.request() }
     }
 
-    private func finish(record: Bool) {
+    private func finish(_ choice: Choice) {
         guard let continuation else { return }
         self.continuation = nil
-        continuation.resume(returning: record)
+        continuation.resume(returning: choice)
     }
 
     /// Opens or closes the camera preview while the bar is up.
     private func setWebcam(_ on: Bool) {
-        guard barPanel != nil else { return }
+        guard bar != nil else { return }
         if on, webcam == nil {
             guard Permission.camera.isGranted else { return }
             if let bubble = Self.showWebcam(near: target, settings: settings) {
@@ -167,14 +202,14 @@ final class PreRecordUI: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             switch Int(event.keyCode) {
-            case kVK_Return, kVK_ANSI_KeypadEnter: finish(record: true)
+            case kVK_Return, kVK_ANSI_KeypadEnter: finish(.record)
             // Reaches here only when the Esc hot key could not be registered (another app holds Esc).
-            case kVK_Escape: finish(record: false)
+            case kVK_Escape: finish(.cancel)
             default: return event
             }
             return nil
         }
-        escape = HotKeyCenter.shared.registerTemporary(keyCode: UInt32(kVK_Escape)) { [weak self] in self?.finish(record: false) }
+        escape = HotKeyCenter.shared.registerTemporary(keyCode: UInt32(kVK_Escape)) { [weak self] in self?.finish(.cancel) }
     }
 
     private func removeKeyMonitors() {
@@ -190,6 +225,7 @@ final class PreRecordUI: ObservableObject {
 private struct PreRecordBar: View {
     @ObservedObject var model: PreRecordUI
     let record: () -> Void
+    let pick: (PreRecordUI.Source) -> Void
     let cancel: () -> Void
 
     private var settings: RecordingSettings { model.settings }
@@ -198,9 +234,12 @@ private struct PreRecordBar: View {
     var body: some View {
         HStack(spacing: 4) {
             SymbolButton("Cancel (Esc)", symbol: "xmark", help: "Closes this bar without recording.", style: .bar(), action: cancel)
-            divider
-            FormatSwitch(format: $model.settings.format)
-            divider
+            BarDivider()
+            BarSwitch(options: PreRecordUI.Source.allCases.map { ($0.title, $0) }, selection: model.source, repicks: true, select: pick)
+                .help(title: "What to record", "Pick a screen, a window or an area. The bar comes back when you have. Click the lit one to pick again.")
+            BarDivider()
+            BarSwitch(options: [("Video", RecordingFormat.video), ("GIF", .gif)], selection: settings.format) { model.settings.format = $0 }
+            BarDivider()
             HStack(spacing: 0) {
                 SymbolButton("Microphone: \(settings.microphone ? model.microphoneName : "off")",
                              symbol: settings.microphone ? "mic.fill" : "mic.slash.fill", help: "Records your voice with the video.",
@@ -222,19 +261,11 @@ private struct PreRecordBar: View {
                 cameraMenu
             }
             optionsMenu
-            divider
+            BarDivider()
             RecordButton(action: record)
         }
-        .padding(6)
-        .background(VisualEffectBackground().clipShape(Capsule()))
-        .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
-        .environment(\.colorScheme, .dark)
-        .fixedSize()
+        .padding(Space.m)
         .onAppear { model.refreshDevices() }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 20).padding(.horizontal, 3)
     }
 
     private var microphoneMenu: some View {
@@ -296,7 +327,7 @@ private struct PreRecordBar: View {
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(Palette.label)
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
@@ -311,33 +342,38 @@ private struct ChevronLabel: View {
     var body: some View {
         Image(systemName: "chevron.down")
             .font(.system(size: 8, weight: .bold))
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(Palette.secondaryLabel)
             .frame(width: 14, height: 34)
             .contentShape(Rectangle())
     }
 }
 
-private struct FormatSwitch: View {
-    @Binding var format: RecordingFormat
+/// A few titles in one capsule with the chosen one lit. Clicking the chosen one does nothing unless it `repicks`.
+private struct BarSwitch<Value: Hashable>: View {
+    let options: [(title: String, value: Value)]
+    let selection: Value
+    var repicks = false
+    let select: (Value) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            segment("Video", .video)
-            segment("GIF", .gif)
+            ForEach(options, id: \.value) { option in
+                let selected = option.value == selection
+                Button { if repicks || !selected { select(option.value) } } label: {
+                    Text(option.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(selected ? Palette.label : Palette.secondaryLabel)
+                        .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+                        .background(Capsule().fill(selected ? Palette.selectedFill : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
         .padding(2)
-        .background(Capsule().fill(.white.opacity(0.08)))
-    }
-
-    private func segment(_ title: String, _ value: RecordingFormat) -> some View {
-        Button { withAnimation(.easeOut(duration: 0.14)) { format = value } } label: {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(format == value ? 1 : 0.6))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(.white.opacity(format == value ? 0.2 : 0)))
-        }
-        .buttonStyle(.plain)
+        .background(Capsule().fill(Palette.fill))
+        .animation(.hover, value: selection)
     }
 }
 
@@ -356,7 +392,7 @@ private struct RecordButton: View {
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(Capsule().fill(Color(red: 1, green: 0.27, blue: 0.23).opacity(hovering ? 1 : 0.92)))
+            .background(Capsule().fill(Palette.record.opacity(hovering ? 1 : 0.92)))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

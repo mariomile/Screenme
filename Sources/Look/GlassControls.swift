@@ -1,6 +1,6 @@
 //
 //  GlassControls.swift
-//  Screendrop
+//  Ported from Screendrop (CC0).
 //
 //  Liquid Glass building blocks for chrome: editor toolbars and docks, the
 //  floating recording bar, HUDs, the Library's action bar and Settings'

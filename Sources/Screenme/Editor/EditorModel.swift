@@ -37,7 +37,7 @@ struct RGBA: Codable, Equatable, Hashable {
     static let clear = RGBA(1, 1, 1, 0)
 }
 
-enum Palette {
+enum DrawingColors {
     static let red = RGBA(hex: 0xFF3B30)
     static let orange = RGBA(hex: 0xFF9500)
     static let yellow = RGBA(hex: 0xFFCC00)

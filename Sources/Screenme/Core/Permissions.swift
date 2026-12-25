@@ -38,15 +38,6 @@ enum Permission: CaseIterable, Identifiable {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .screenRecording: .blue
-        case .microphone: .red
-        case .camera: .gray
-        case .accessibility: .indigo
-        }
-    }
-
     /// macOS only reports a refusal for the microphone and camera. Screen Recording and Accessibility
     /// read as not determined until they are granted, so asking again stays possible.
     var status: Status {

@@ -104,6 +104,34 @@ Each stage ends installed on Mario's Mac, usable, and merged on its own. Sizes a
 
 Stage 0 runs first because it is cheap and decides whether stages 4 to 6 stand. Stages 1 to 3 do not depend on it.
 
+## Baseline before stage 1
+
+Measured on 2026-12-25 on the installed app, commit `2f7c932`, five restarts, other jobs running on the Mac (load 6 to 12). Each run: launch, 30 s idle, four captures of a 400x300 area through the command line, 30 s idle.
+
+| | Median | Lowest | Highest |
+|---|---|---|---|
+| Launch, until it answers a command | 221 ms | 209 | 322 |
+| Memory after 30 s idle | 47 MB | 17 | 61 |
+| First capture | 196 ms | 129 | 240 |
+| Next captures | 96 ms | 71 | 126 |
+| Memory 30 s after four captures | 51 MB | 43 | 94 |
+
+The runs differ from each other by more than the 10% allowed, so a later build is compared by running both, one after the other, on a quiet Mac. After three days of use the same app held 224 MB, with a peak of 578 MB.
+
+### After stage 1
+
+Measured on 2026-12-26, both builds one after the other with the same steps, load 3 to 4. Medians of five restarts:
+
+| | Before (`2f7c932`) | Stage 1 |
+|---|---|---|
+| Launch, until it answers a command | 219 ms | 183 ms |
+| Memory after 30 s idle | 14 MB | 14 MB |
+| First capture | 174 ms | 176 ms |
+| Next captures | 127 ms | 131 ms |
+| Memory 30 s after four captures | 47 MB | 48 MB |
+
+Within the 10% allowed.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.

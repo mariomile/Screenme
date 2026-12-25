@@ -70,10 +70,19 @@ final class RecordingController {
             }
         }
 
-        let chosen = annotating ? (PreRecordUI.sanitized(.annotating), nil)
-            : usingSavedSettings ? PreRecordUI.savedChoice(for: target) : await PreRecordUI(target: target).run()
-        guard let (settings, webcam) = chosen else { return }
-        let preparing = Session(target: target, settings: settings, webcam: webcam, annotating: annotating)
+        var target = target
+        let settings: RecordingSettings
+        let webcam: WebcamBubble?
+        var bar: RecordingBar?
+        if annotating {
+            (settings, webcam) = (PreRecordUI.sanitized(.annotating), nil)
+        } else if usingSavedSettings {
+            (settings, webcam) = PreRecordUI.savedChoice(for: target)
+        } else {
+            guard let choice = await askInBar(&target) else { return }
+            (settings, webcam, bar) = choice
+        }
+        let preparing = Session(target: target, settings: settings, webcam: webcam, bar: bar, annotating: annotating)
         session = preparing
 
         await preparing.hideDesktopIcons()
@@ -86,6 +95,27 @@ final class RecordingController {
         try await preparing.begin()
         phase = .running(preparing)
         if Prefs[Pref.playSounds] { NSSound(named: "Pop")?.play() }
+    }
+
+    /// Shows the pre-record bar until the user records or cancels. Picking another source there changes `target` and
+    /// brings the bar back next to it; backing out of the picker keeps the one there was.
+    private func askInBar(_ target: inout CaptureTarget) async -> (RecordingSettings, WebcamBubble?, RecordingBar)? {
+        while true {
+            switch await PreRecordUI(target: target).run() {
+            case .record(let settings, let webcam, let bar): return (settings, webcam, bar)
+            case .cancel: return nil
+            case .pick(.screen): target = .display(screenToPick(after: target))
+            case .pick(.window): target = await SelectionOverlay.select(.window)?.target ?? target
+            case .pick(.area): target = await SelectionOverlay.select(.recording)?.target ?? target
+            }
+        }
+    }
+
+    /// The screen `target` is on, or the next one when it is a whole screen already.
+    private func screenToPick(after target: CaptureTarget) -> NSScreen {
+        let current = Placement.screen(for: target)
+        guard case .display = target, let index = NSScreen.screens.firstIndex(where: { $0.displayID == current.displayID }) else { return current }
+        return NSScreen.screens[(index + 1) % NSScreen.screens.count]
     }
 
     // MARK: Stop
@@ -253,7 +283,8 @@ private final class Session {
     private var watermark: WatermarkOverlay?
     private var recorder: StreamRecorder?
     private var outline: RecordingOutline?
-    private var bar: RecordingControlBar?
+    /// Handed over by the setup, or opened when the recording starts without one.
+    private var bar: RecordingBar?
     private var events: RecordingEventRecorder?
     private var palette: DrawPalette?
     private var drawKey: TemporaryHotKey?
@@ -263,10 +294,11 @@ private final class Session {
     private var filmsEffects = false
     private var penTurnedDrawingOn = false
 
-    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?, annotating: Bool) {
+    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?, bar: RecordingBar?, annotating: Bool) {
         self.target = target
         self.settings = settings
         self.webcam = webcam
+        self.bar = bar
         self.annotating = annotating
     }
 
@@ -319,14 +351,17 @@ private final class Session {
         // The clock exists since the pre-record bar closed; the recording starts now.
         clock.reset()
         let controller = RecordingController.shared
-        let bar = RecordingControlBar(clock: clock, drawing: drawing, area: frame, screen: Placement.screen(for: target),
-                                      pause: { controller.togglePause() },
-                                      stop: { Task { await CaptureCoordinator.shared.stopRecording() } },
-                                      draw: { controller.toggleDrawing() },
-                                      restart: { Task { await controller.restart() } },
-                                      discard: { controller.confirmDiscard() })
-        bar.show()
-        self.bar = bar
+        let controls = RecordingControls(clock: clock, drawing: drawing,
+                                         togglePause: { controller.togglePause() },
+                                         stop: { Task { await CaptureCoordinator.shared.stopRecording() } },
+                                         toggleDraw: { controller.toggleDrawing() },
+                                         restart: { Task { await controller.restart() } },
+                                         discard: { controller.confirmDiscard() })
+        if let bar {
+            bar.turn(into: controls)
+        } else {
+            bar = RecordingBar(controls, near: frame, on: Placement.screen(for: target))
+        }
         drawKey = HotKeyCenter.shared.registerTemporary(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | optionKey)) {
             controller.toggleDrawing()
         }

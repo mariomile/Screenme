@@ -41,7 +41,7 @@ final class CardModel: ObservableObject {
     }
 }
 
-/// The card's face: the preview, and on hover Copy, Save, Close, Pin, Edit and Share.
+/// The card's face: the preview, and on hover the hand-off to an agent, Copy, Close, Pin, Edit, Save and Share.
 struct QuickAccessCardView: View {
     @ObservedObject var model: CardModel
     let size: CGSize
@@ -85,24 +85,24 @@ struct QuickAccessCardView: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.30), radius: 14, x: 0, y: 6)
         .shadow(color: .black.opacity(0.14), radius: 2, x: 0, y: 1)
         .opacity(model.dragging ? 0.4 : 1)
         .padding(QuickAccess.inset)
-        .animation(.easeOut(duration: 0.15), value: showsControls)
-        .animation(.easeOut(duration: 0.2), value: model.thumbnail == nil)
+        .animation(.fade, value: showsControls)
+        .animation(.fade, value: model.thumbnail == nil)
     }
 
     private var controls: some View {
         ZStack {
-            LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
+            Rectangle().fill(.ultraThinMaterial).allowsHitTesting(false)
 
-            VStack(spacing: 8) {
+            VStack(spacing: Space.m) {
+                pill(.copyForAI)
+                pill(.reportForAI)
                 pill(.copy)
-                pill(.save)
             }
 
             VStack {
@@ -111,14 +111,13 @@ struct QuickAccessCardView: View {
                         card?.dismiss()
                     }
                     Spacer()
-                    circle(.copyForAI)
-                    circle(.reportForAI)
-                    Spacer()
                     circle(.pin)
                 }
                 Spacer()
                 HStack {
                     circle(.edit)
+                    Spacer()
+                    circle(.save)
                     Spacer()
                     circle(.share)
                 }
@@ -128,12 +127,15 @@ struct QuickAccessCardView: View {
         .transition(.opacity)
     }
 
+    @ViewBuilder
     private func pill(_ action: CaptureAction) -> some View {
-        Button { card?.perform(action) } label: {
-            Label(action.title(for: model.item.kind), systemImage: action.symbol(for: model.item.kind))
+        if action.isAvailable(for: model.item.kind) {
+            Button { card?.perform(action) } label: {
+                Label(action.title(for: model.item.kind), systemImage: action.symbol(for: model.item.kind))
+            }
+            .buttonStyle(HUDButtonStyle(.pill))
+            .help(action.tooltip(for: model.item.kind))
         }
-        .buttonStyle(HUDButtonStyle(.pill))
-        .help(action.tooltip(for: model.item.kind))
     }
 
     @ViewBuilder

@@ -32,7 +32,7 @@
 - Toolchain on this Mac: Xcode 27.1, Swift 6.4, macOS 27.0.1, xcodegen installed. `[observed:2026-10-20-toolchain]`
 
 ## Conventions
-- Deployment target macOS 26.4, accepted by Mario 2026-12-25. The `Studio` module (video editor) builds for it already; the app is still on macOS 15 until it links the module.
+- Deployment target macOS 26.4, accepted by Mario 2026-12-25. `Sources/Look` holds the colors, spacing, motion and glass controls, compiled into both the app and the `Studio` module (video editor).
 - Menu bar only app (`LSUIElement`). Global shortcuts via Carbon hot keys: no Accessibility permission.
 - Screenme's own windows are excluded from every capture through the content filter.
 - Captures live in `~/Library/Application Support/Screenme/Captures`; Save copies to the chosen save folder (Desktop by default).
