@@ -185,3 +185,5 @@ Captures are kept in `~/Library/Application Support/Screenme/Captures` until you
 ## License
 
 MIT
+
+The video editor in `Sources/Studio` is ported from [Screendrop](https://github.com/fayazara/Screendrop) by Fayaz Ahmed (CC0). Its click and key sounds are MIT, by Josh Comeau.
