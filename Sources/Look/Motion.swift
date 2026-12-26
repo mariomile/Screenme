@@ -1,6 +1,6 @@
 //
 //  Motion.swift
-//  Screendrop
+//  Ported from Screendrop (CC0).
 //
 //  The app's motion vocabulary. Springs may bounce, but a bounce is measured
 //  in points, not percent: a spring overshoots by a fixed share of the
@@ -46,7 +46,10 @@ extension Animation {
 
     /// A whole panel or card travelling across the window or through the
     /// screen edge. Overshoot grows with distance, so these have none.
-    static let panel = Animation.smooth(duration: 0.32)
+    static let panel = Animation.smooth(duration: panelDuration)
+
+    /// How long `panel` takes, for a window that AppKit moves along with it.
+    static let panelDuration: TimeInterval = 0.32
 
     /// The editor's image moving to a new frame (entering, applying or
     /// cancelling a crop). The longest move in the app, so it gets the most

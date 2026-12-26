@@ -2,17 +2,19 @@ name: Screenme
 options:
   bundleIdPrefix: dev.mariomiletta
   deploymentTarget:
-    macOS: "15.0"
+    macOS: "26.4"
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.4"
 targets:
   Screenme:
     type: application
     platform: macOS
     sources:
       - Sources/Screenme
+      # Colors, spacing, motion and glass controls, shared with the video editor.
+      - Sources/Look
       # The report format and drawing shared with the command line tool.
       - Sources/ReportFormat
       # The agent channel's wire format, shared with the command line tool.
@@ -28,7 +30,7 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSUIElement: true
-        LSMinimumSystemVersion: "15.0"
+        LSMinimumSystemVersion: "26.4"
         NSHumanReadableCopyright: "MIT License"
         NSMicrophoneUsageDescription: "Screenme records your voice with screen recordings when you turn the microphone on."
         NSSpeechRecognitionUsageDescription: "Screenme transcribes what you say in a recording, on this Mac, when you make a Report for AI."
@@ -58,8 +60,8 @@ targets:
   Studio:
     type: framework
     platform: macOS
-    deploymentTarget: "26.4"
     sources:
+      - Sources/Look
       - path: Sources/Studio
         excludes: [LICENSE-Screendrop.txt]
     settings:

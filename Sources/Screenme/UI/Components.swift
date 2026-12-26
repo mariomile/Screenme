@@ -11,11 +11,11 @@ struct HUDButtonStyle: ButtonStyle {
         case toolbar(width: CGFloat = 28, selected: Bool = false)
         /// All-in-One bar: a large tile, lit when focused by keys or the pointer, darker while pressed.
         case tile(focused: Bool)
-        /// Quick Access: a small dark circle over the preview.
+        /// Quick Access: a small circle over the preview.
         case circle
-        /// Quick Access: a white capsule with a title.
+        /// Quick Access: a capsule with a title.
         case pill
-        /// Recording bars (dark): a round symbol, lit when `active`.
+        /// Recording bars: a round symbol on the bar's glass, in the accent color when `active`.
         case bar(active: Bool = false)
     }
 
@@ -58,26 +58,26 @@ private struct HUDButtonBody: View {
         case .circle:
             pressable(configuration.label
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(.black.opacity(0.55), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5)))
+                .foregroundStyle(Palette.label)
+                .frame(width: 26, height: 26)
+                .background(Palette.panel, in: Circle())
+                .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5)))
         case .bar(let active):
             configuration.label
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(active ? 1 : 0.7))
+                .foregroundStyle(active ? Palette.accent : enabled ? Palette.label : Palette.disabledLabel)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(.white.opacity(active ? 0.2 : hovering ? 0.1 : 0)))
+                .background(Circle().fill(active ? Palette.accent.opacity(0.16) : hovering && enabled ? Palette.hoverFill : .clear))
                 .contentShape(Circle())
                 .onHover { hovering = $0 }
-                .animation(.easeOut(duration: 0.12), value: active)
+                .animation(.hover, value: active)
         case .pill:
             pressable(configuration.label
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.black)
-                .frame(width: 84, height: 28)
-                .background(.white, in: Capsule())
-                .shadow(color: .black.opacity(0.25), radius: 3, y: 1))
+                .foregroundStyle(Palette.label)
+                .frame(width: 122, height: 28)
+                .background(Palette.panel, in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.5)))
         }
     }
 
@@ -161,22 +161,25 @@ struct KeyCaps: View {
     }
 }
 
-/// A rounded-square symbol tile, like the icons in System Settings.
-struct SymbolTile: View {
+/// The symbol at the start of a row, in one quiet color. Symbols have different widths; the slot keeps titles aligned.
+struct RowSymbol: View {
     let symbol: String
-    var color: Color = .accentColor
-    var size: CGFloat = 28
+
+    init(_ symbol: String) { self.symbol = symbol }
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(
-                LinearGradient(colors: [color.opacity(0.95), color.opacity(0.7)], startPoint: .top, endPoint: .bottom),
-                in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-            )
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.secondaryLabel)
+            .frame(width: 22)
             .accessibilityHidden(true)
+    }
+}
+
+/// The thin line between groups of controls in a bar.
+struct BarDivider: View {
+    var body: some View {
+        Rectangle().fill(Palette.strongHairline).frame(width: 1, height: 20).padding(.horizontal, Space.xs)
     }
 }
 
@@ -195,8 +198,8 @@ struct StatusLabel: View {
 
         var color: Color {
             switch self {
-            case .good: .green
-            case .warning: .orange
+            case .good: Palette.success
+            case .warning: Palette.warning
             case .neutral: .secondary
             }
         }
@@ -242,7 +245,7 @@ struct PermissionRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SymbolTile(symbol: permission.symbol, color: permission.color, size: 32)
+            RowSymbol(permission.symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(permission.title).font(.body.weight(.medium))
                 Text(permission.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -253,7 +256,8 @@ struct PermissionRow: View {
             } else {
                 HStack(spacing: 8) {
                     StatusLabel(text: permission.statusText, tone: .neutral)
-                    Button(permission.requestTitle) { permission.request() }
+                    GlassCapsuleButton(title: permission.requestTitle, height: GlassMetrics.compactHeight,
+                                       isProminent: permission == .screenRecording) { permission.request() }
                 }
             }
         }
@@ -331,6 +335,26 @@ struct AfterCaptureSection: View {
                 Text("Pick any combination. Copy puts the image on the clipboard, Save puts a file in your save folder (Settings > General). With Open in editor on, the editor opens instead of Quick Access and of drawing on the area in place.")
             }
         }
+    }
+}
+
+/// The language spoken in recordings, for the transcript in the reports for AI.
+struct SpokenLanguagePicker: View {
+    @AppStorage(Pref.speechLanguage.name) private var language = Pref.speechLanguage.defaultValue
+    @State private var languages: [String] = []
+
+    var body: some View {
+        Picker("Spoken language", selection: $language) {
+            Text("System language").tag("")
+            Divider()
+            ForEach(languages, id: \.self) { Text(Self.name($0)).tag($0) }
+        }
+        .help("The language you speak in recordings, for the transcript in Report for AI and Annotate for AI. It is transcribed on this Mac.")
+        .task { languages = await Transcription.languages().sorted { Self.name($0) < Self.name($1) } }
+    }
+
+    private static func name(_ code: String) -> String {
+        Locale.current.localizedString(forIdentifier: code) ?? code
     }
 }
 

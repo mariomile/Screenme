@@ -12,7 +12,7 @@ struct SelectionResult {
 }
 
 /// Full-screen picker: drag for an area, Space for a window, Esc to cancel.
-/// One at a time: only `CaptureCoordinator` calls it, inside its busy window.
+/// One at a time: only `CaptureCoordinator` and the recording it starts call it, inside its busy window.
 @MainActor
 enum SelectionOverlay {
     /// Shows the picker and returns the user's choice, or nil when cancelled.

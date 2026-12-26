@@ -70,15 +70,21 @@ final class RecordingController {
             }
         }
 
-        let chosen = annotating ? (PreRecordUI.sanitized(.annotating), nil)
-            : usingSavedSettings ? PreRecordUI.savedChoice(for: target) : await PreRecordUI(target: target).run()
-        guard let (settings, webcam) = chosen else { return }
-        let preparing = Session(target: target, settings: settings, webcam: webcam, annotating: annotating)
+        let setup: RecordingSetup
+        if annotating {
+            setup = .annotating(target)
+        } else if usingSavedSettings {
+            setup = .saved(target)
+        } else {
+            guard let asked = await RecordingSetup.ask(target) else { return }
+            setup = asked
+        }
+        let preparing = Session(setup, annotating: annotating)
         session = preparing
 
         await preparing.hideDesktopIcons()
-        if settings.countdown > 0 {
-            guard await Countdown.run(seconds: settings.countdown, around: target.cocoaFrame) else { return }
+        if setup.settings.countdown > 0 {
+            guard await Countdown.run(seconds: setup.settings.countdown, around: setup.target.cocoaFrame) else { return }
         }
 
         // Capture with the user's app in front, so it records as active and keeps the keyboard.
@@ -253,7 +259,8 @@ private final class Session {
     private var watermark: WatermarkOverlay?
     private var recorder: StreamRecorder?
     private var outline: RecordingOutline?
-    private var bar: RecordingControlBar?
+    /// Handed over by the setup, or opened when the recording starts without one.
+    private var bar: RecordingBar?
     private var events: RecordingEventRecorder?
     private var palette: DrawPalette?
     private var drawKey: TemporaryHotKey?
@@ -263,10 +270,11 @@ private final class Session {
     private var filmsEffects = false
     private var penTurnedDrawingOn = false
 
-    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?, annotating: Bool) {
-        self.target = target
-        self.settings = settings
-        self.webcam = webcam
+    init(_ setup: RecordingSetup, annotating: Bool) {
+        target = setup.target
+        settings = setup.settings
+        webcam = setup.webcam
+        bar = setup.bar
         self.annotating = annotating
     }
 
@@ -319,14 +327,17 @@ private final class Session {
         // The clock exists since the pre-record bar closed; the recording starts now.
         clock.reset()
         let controller = RecordingController.shared
-        let bar = RecordingControlBar(clock: clock, drawing: drawing, area: frame, screen: Placement.screen(for: target),
-                                      pause: { controller.togglePause() },
-                                      stop: { Task { await CaptureCoordinator.shared.stopRecording() } },
-                                      draw: { controller.toggleDrawing() },
-                                      restart: { Task { await controller.restart() } },
-                                      discard: { controller.confirmDiscard() })
-        bar.show()
-        self.bar = bar
+        let controls = RecordingControls(clock: clock, drawing: drawing,
+                                         togglePause: { controller.togglePause() },
+                                         stop: { Task { await CaptureCoordinator.shared.stopRecording() } },
+                                         toggleDraw: { controller.toggleDrawing() },
+                                         restart: { Task { await controller.restart() } },
+                                         discard: { controller.confirmDiscard() })
+        if let bar {
+            bar.turn(into: controls)
+        } else {
+            bar = RecordingBar(controls, near: frame, on: Placement.screen(for: target))
+        }
         drawKey = HotKeyCenter.shared.registerTemporary(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | optionKey)) {
             controller.toggleDrawing()
         }

@@ -25,11 +25,15 @@ final class RecordingUITests: ScreenmeUITestCase {
         prefs["recordingFormat"] = "gif"
         launch()
         run("record-screen", area: CGRect(x: 200, y: 200, width: 320, height: 200))
-        sleep(2)
+        // Only frames that change are written, so something has to move: the pointer.
+        for step in 0..<20 {
+            CGWarpMouseCursorPosition(CGPoint(x: 220 + step * 14, y: 300))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
         run("record-screen")
         let file = waitForCaptures(1, ofType: "gif", timeout: 30)[0]
-        let source = try! XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
-        XCTAssertGreaterThan(CGImageSourceGetCount(source), 5, "an animation, not a still")
+        // The file appears when its first bytes are written: wait for the finished animation.
+        XCTAssertTrue(eventually { CGImageSourceCreateWithURL(file as CFURL, nil).map(CGImageSourceGetCount) ?? 0 > 5 }, "an animation, not a still")
         XCTAssertTrue(eventually { self.newCaptures().allSatisfy { $0.pathExtension == "gif" } }, "the intermediate video is removed")
     }
 
@@ -42,5 +46,35 @@ final class RecordingUITests: ScreenmeUITestCase {
         XCTAssertTrue(newCaptures().allSatisfy { $0.pathExtension == "mp4" }, "no screenshot during a recording")
         run("record-screen")
         waitForCaptures(1, ofType: "mp4", timeout: 15)
+    }
+
+    func testTheBarKeepsItsSourceWhenAPickIsCancelledCancelsAndRecords() {
+        launch()
+        openBar()
+        // Another source, then a change of mind: the bar comes back.
+        app.buttons["Window"].click()
+        XCTAssertTrue(eventually { !self.app.buttons["Window"].exists }, "the bar leaves for the picker")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Window"].waitForExistence(timeout: 5), "the bar comes back")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(eventually { !self.app.buttons["Window"].exists }, "Esc closes the bar")
+
+        openBar()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 10), "the bar turns into the controls")
+        XCTAssertFalse(app.buttons["Window"].exists)
+        sleep(1)
+        run("record-screen")
+        waitForCaptures(1, ofType: "mp4", timeout: 15)
+        XCTAssertTrue(eventually { !self.app.buttons["Restart"].exists }, "the controls close")
+    }
+
+    /// Opens the picker and takes the whole screen with Return, which shows the bar.
+    private func openBar() {
+        let before = app.windows.count + app.dialogs.count
+        run("record-screen")
+        XCTAssertTrue(eventually { self.app.windows.count + self.app.dialogs.count > before }, "the picker should open")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Window"].waitForExistence(timeout: 5), "the bar should open")
     }
 }

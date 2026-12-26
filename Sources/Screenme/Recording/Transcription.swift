@@ -6,8 +6,8 @@ extension Pref {
     static let speechLanguage = PrefKey(name: "speechLanguage", defaultValue: "")
 }
 
-/// On-device transcription of an audio file, in timed segments and timed words. SpeechAnalyzer on macOS 26 and later,
-/// SFSpeechRecognizer limited to on-device recognition before that. Nothing leaves the Mac.
+/// On-device transcription of an audio file, in timed segments and timed words. SpeechAnalyzer where it
+/// covers the Mac and the language, SFSpeechRecognizer limited to on-device recognition elsewhere. Nothing leaves the Mac.
 enum Transcription {
     enum Failure: LocalizedError {
         case notAllowed, unavailable
@@ -32,7 +32,7 @@ enum Transcription {
 
     /// The languages this Mac can transcribe, as identifiers like it-IT.
     static func languages() async -> [String] {
-        if #available(macOS 26, *), SpeechTranscriber.isAvailable {
+        if SpeechTranscriber.isAvailable {
             return await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }
         }
         return SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }
@@ -42,16 +42,13 @@ enum Transcription {
         guard await authorize() else { throw Failure.notAllowed }
         let language = Prefs[Pref.speechLanguage]
         let spoken = language.isEmpty ? Locale.current : Locale(identifier: language)
-        if #available(macOS 26, *), SpeechTranscriber.isAvailable,
+        if SpeechTranscriber.isAvailable,
            let locale = await SpeechTranscriber.supportedLocale(equivalentTo: spoken) {
             return try await analyze(audio, locale: locale)
         }
         return try await recognize(audio, locale: spoken)
     }
 
-    // MARK: macOS 26
-
-    @available(macOS 26, *)
     private static func analyze(_ audio: URL, locale: Locale) async throws -> Transcript {
         // The time of each word, for the keyframes: who said what while which frame was on screen.
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
@@ -83,7 +80,7 @@ enum Transcription {
         return try await collected
     }
 
-    // MARK: macOS 15
+    // MARK: Languages and Macs SpeechTranscriber does not cover
 
     private static func recognize(_ audio: URL, locale: Locale) async throws -> Transcript {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }

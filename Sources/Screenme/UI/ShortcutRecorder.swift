@@ -203,7 +203,7 @@ struct ShortcutRow: View {
         let combo = shortcuts.combo(for: action)
         let status = shortcuts.status(for: action)
         HStack(spacing: 12) {
-            SymbolTile(symbol: action.symbol, color: .accentColor, size: 28)
+            RowSymbol(action.symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(action.title).font(.body).help(action.help)
                 if let error = recorder.error {

@@ -17,7 +17,7 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
         /// What a new annotation starts as, at the mouse-down point.
         var shape: (CGPoint) -> Annotation.Shape
         /// The style before the user changes anything.
-        var style = ToolStyle(color: Palette.red)
+        var style = ToolStyle(color: DrawingColors.red)
         /// Stroke width, diameter or thickness in points for S, M, L. Empty when the kind has no size.
         var sizes: [CGFloat] = []
         /// A box that is an ellipse rather than a rectangle.
@@ -32,7 +32,7 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .arrow:
             Traits(title: "Arrow", key: "a", symbol: "arrow.up.right", shape: Self.segment,
-                   style: ToolStyle(color: Palette.red, shadow: true), sizes: [3, 5, 8], hasShadow: true, options: [.curved, .outline])
+                   style: ToolStyle(color: DrawingColors.red, shadow: true), sizes: [3, 5, 8], hasShadow: true, options: [.curved, .outline])
         case .line:
             Traits(title: "Line", key: "l", symbol: "line.diagonal", shape: Self.segment,
                    sizes: [2, 4, 7], hasShadow: true, options: [.dashed])
@@ -44,22 +44,22 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
                    sizes: [2, 4, 7], oval: true, hasShadow: true, options: [.fill, .opacity(0.1...1)])
         case .text:
             Traits(title: "Text", key: "t", symbol: "textformat", shape: { .label(origin: $0, text: "") },
-                   style: ToolStyle(color: Palette.red, fontSize: 26), hasShadow: true, options: [.fontSize, .weight, .backdrop])
+                   style: ToolStyle(color: DrawingColors.red, fontSize: 26), hasShadow: true, options: [.fontSize, .weight, .backdrop])
         case .pen:
             Traits(title: "Pen", key: "p", symbol: "pencil.tip", shape: Self.stroke,
                    sizes: [2, 4, 7], hasShadow: true)
         case .highlighter:
             Traits(title: "Highlighter", key: "h", symbol: "highlighter", shape: Self.stroke,
-                   style: ToolStyle(color: Palette.yellow, opacity: 0.85), sizes: [14, 22, 34], options: [.opacity(0.2...1)])
+                   style: ToolStyle(color: DrawingColors.yellow, opacity: 0.85), sizes: [14, 22, 34], options: [.opacity(0.2...1)])
         case .counter:
             Traits(title: "Counter", key: "n", symbol: "1.circle", shape: { .marker($0) },
-                   style: ToolStyle(color: Palette.red, shadow: true), sizes: [24, 32, 44], hasShadow: true)
+                   style: ToolStyle(color: DrawingColors.red, shadow: true), sizes: [24, 32, 44], hasShadow: true)
         case .pixelate:
             Traits(title: "Pixelate", key: "x", symbol: "squareshape.split.3x3", shape: Self.box,
-                   style: ToolStyle(color: Palette.red, intensity: 0.55), hasColor: false, options: [.intensity("Pixel size")])
+                   style: ToolStyle(color: DrawingColors.red, intensity: 0.55), hasColor: false, options: [.intensity("Pixel size")])
         case .blur:
             Traits(title: "Blur", key: "b", symbol: "drop", shape: Self.box,
-                   style: ToolStyle(color: Palette.red, intensity: 0.55), hasColor: false, options: [.intensity("Blur")])
+                   style: ToolStyle(color: DrawingColors.red, intensity: 0.55), hasColor: false, options: [.intensity("Blur")])
         case .spotlight:
             Traits(title: "Spotlight", key: "s", symbol: "flashlight.on.fill", shape: Self.box,
                    hasColor: false, options: [.spotShape, .dim])

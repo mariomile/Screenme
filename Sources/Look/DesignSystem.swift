@@ -1,9 +1,9 @@
 //
 //  DesignSystem.swift
-//  Screendrop
+//  Ported from Screendrop (CC0).
 //
 //  The tokens every surface is built from: Settings, the Library, both
-//  editors and the floating chrome. Screendrop is Liquid Glass in the Mac's
+//  editors and the floating chrome. Screenme is Liquid Glass in the Mac's
 //  own colors: neutral label ink for text and glyphs, and the system accent
 //  (whatever the user picked in System Settings) for selection, switches and
 //  the one prominent action. Captures, annotation colors and wallpapers
@@ -11,7 +11,7 @@
 //  be removed.
 //
 //  Components live beside this file: GlassControls.swift for floating and
-//  toolbar chrome, AnnotationInspectorStyle.swift for inspector controls,
+//  toolbar chrome, Studio/AnnotationInspectorStyle.swift for inspector controls,
 //  Motion.swift for the springs.
 //
 

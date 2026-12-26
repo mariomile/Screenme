@@ -33,10 +33,10 @@ extension LiveDrawTool {
 extension LiveDrawColor {
     var rgba: RGBA {
         switch self {
-        case .red: Palette.red
-        case .yellow: Palette.yellow
-        case .green: Palette.green
-        case .blue: Palette.blue
+        case .red: DrawingColors.red
+        case .yellow: DrawingColors.yellow
+        case .green: DrawingColors.green
+        case .blue: DrawingColors.blue
         }
     }
 }
@@ -275,20 +275,20 @@ final class DrawPalette {
                 ForEach(LiveDrawTool.allCases) { tool in
                     SymbolButton(tool.buttonTitle, symbol: tool.symbol, help: tool.help, style: .bar(active: drawing.tool == tool)) { drawing.tool = tool }
                 }
-                divider
+                BarDivider()
                 ForEach(LiveDrawColor.allCases) { color in
                     Button { drawing.color = color } label: {
                         Circle()
                             .fill(Color(nsColor: color.rgba.nsColor))
                             .frame(width: 18, height: 18)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: drawing.color == color ? 2.5 : 0))
+                            .overlay(Circle().strokeBorder(Palette.label, lineWidth: drawing.color == color ? 2.5 : 0))
                             .frame(width: 28, height: 34)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(title: color.title, "Draws in \(color.rawValue).")
                 }
-                divider
+                BarDivider()
                 SymbolButton("Keep Drawings: \(drawing.keep ? "on" : "off")", symbol: drawing.keep ? "pin.fill" : "pin",
                              help: drawing.keep ? "Drawings stay on screen until you clear them."
                                                 : "Each drawing fades out 3 seconds after you finish it. Turn on to keep them until Clear.",
@@ -299,15 +299,9 @@ final class DrawPalette {
                              style: .bar(), action: clear)
                 SymbolButton("Done  ⌥⌘D or Esc", symbol: "checkmark", help: "Leaves draw mode; clicks go to your apps again.", style: .bar(), action: done)
             }
-            .padding(6)
-            .background(VisualEffectBackground().clipShape(Capsule()))
-            .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
-            .environment(\.colorScheme, .dark)
+            .padding(Space.m)
+            .glassHUD(radius: Radius.hud)
             .fixedSize()
-        }
-
-        private var divider: some View {
-            Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 20).padding(.horizontal, 4)
         }
     }
 }

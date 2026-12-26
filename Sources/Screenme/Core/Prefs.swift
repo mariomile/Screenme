@@ -109,7 +109,7 @@ enum Pref {
 
     // Onboarding
     static let onboardingDone = PrefKey(name: "onboardingDone", defaultValue: false)
-    static let onboardingStep = PrefKey(name: "onboardingStep", defaultValue: 0)
+    static let onboardingStep = PrefKey(name: "onboardingStep", defaultValue: OnboardingStep.welcome)
 }
 
 // MARK: - Preference values
