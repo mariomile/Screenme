@@ -131,7 +131,8 @@ final class CaptureUITests: ScreenmeUITestCase {
         prefs["watermarkEnabled"] = "<true/>"
         prefs["watermarkText"] = "UITEST MARK"
         launch()
-        run("capture-area", area: CGRect(x: 200, y: 200, width: 600, height: 300))
+        // Over a dark window of the test: on whatever is on screen the white mark may not be readable.
+        run("capture-area", area: showTestWindow("", size: CGSize(width: 760, height: 400), background: .black))
         let file = waitForCaptures(1)[0]
         let image = NSImage(contentsOf: file)!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
         let text = recognizeText(image)

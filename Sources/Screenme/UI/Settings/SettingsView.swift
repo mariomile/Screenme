@@ -51,27 +51,26 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What a search finds this page by, besides its title.
-    private var keywords: [String] {
+    /// Other words for what is on the page, and what has no stored setting. The settings themselves are in `AgentSetting.all`.
+    private var synonyms: String {
         switch self {
-        case .general: ["startup", "login", "save folder", "file name", "prefix", "sounds", "menu bar", "welcome guide", "quit"]
-        case .screenshots: ["after capture", "draw", "copy", "clipboard", "editor", "pin", "format", "png", "jpeg", "quality", "retina", "cursor", "window shadow",
-                            "notch", "desktop icons", "freeze", "crosshair", "magnifier", "self-timer", "color picker", "drawing tools", "sensitive", "redact", "watermark"]
-        case .quickAccess: ["cards", "position", "size", "close automatically", "drag"]
-        case .recording: ["video", "gif", "report for ai", "auto-crop", "frame rate", "fps", "quality", "cursor", "clicks", "keystrokes", "countdown",
-                          "notifications", "microphone", "spoken language", "transcript", "system audio", "webcam", "camera"]
-        case .upload: ["s3", "bucket", "link", "share", "r2", "endpoint", "key"]
-        case .text: ["ocr", "language", "translate", "qr"]
-        case .shortcuts: ["keyboard", "keys", "hotkeys", "macos"]
-        case .permissions: ["privacy", "screen recording", "microphone", "camera", "accessibility", "relaunch"]
-        case .history: ["captures", "keep", "delete", "storage"]
-        case .about: ["version", "update", "github", "license"]
+        case .general: "startup login folder welcome guide quit"
+        case .screenshots: "capturing while when picker drawing tools add redact sensitive info png jpeg retina close copying selecting"
+        case .quickAccess: "position automatically dragging into save to folder when"
+        case .recording: "gif fps video file editor create auto-crop frames webcam while audio"
+        case .upload: "link share cloudflare backblaze aws test connection"
+        case .text: "ocr detect codes"
+        case .shortcuts: "keyboard keys hotkeys macos"
+        case .permissions: "privacy screen recording microphone camera accessibility relaunch"
+        case .history: "keep captures for delete storage"
+        case .about: "version update github license"
         }
     }
 
+    /// True when every word of `query` is in the page's title, its settings or their synonyms.
     func matches(_ query: String) -> Bool {
-        let query = query.trimmingCharacters(in: .whitespaces)
-        return query.isEmpty || ([title] + keywords).contains { $0.localizedStandardContains(query) }
+        let settings = AgentSetting.all.filter { $0.section == self }.flatMap { [$0.key, $0.summary] }
+        return HistorySearch.matches(HistorySearch.tokens(query), details: ([title, synonyms] + settings).joined(separator: " "), imageText: nil)
     }
 }
 

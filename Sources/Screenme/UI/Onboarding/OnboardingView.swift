@@ -1,12 +1,18 @@
 import AppKit
 import SwiftUI
 
+/// The pages of the first-run setup, in order.
+enum OnboardingStep: Int, CaseIterable {
+    case welcome, screenRecording, shortcuts, permissions, preferences, done
+
+    var previous: OnboardingStep? { OnboardingStep(rawValue: rawValue - 1) }
+    var next: OnboardingStep? { OnboardingStep(rawValue: rawValue + 1) }
+}
+
 /// First-run setup. The step is saved in `Pref.onboardingStep`, so a relaunch (needed after turning on
 /// Screen Recording) resumes where the user was.
 @MainActor
 enum OnboardingWindow {
-    static let stepCount = 6
-
     static func show() {
         placeStep()
         WindowPresenter.shared.show("onboarding", title: "Welcome to Screenme", size: OnboardingView.size,
@@ -25,39 +31,38 @@ enum OnboardingWindow {
         var step = Prefs[Pref.onboardingStep]
         if Prefs[Pref.onboardingDone] {
             if !screenRecording {
-                step = 1
+                step = .screenRecording
             } else if shortcuts.system.macOSOwnsScreenshotShortcuts || !HotKeyCenter.shared.conflicts.isEmpty {
-                step = 2
+                step = .shortcuts
             } else {
-                step = 0
+                step = .welcome
             }
-        } else if !screenRecording && step > 1 {
-            step = 1
+        } else if !screenRecording && step != .welcome {
+            step = .screenRecording
         }
-        Prefs[Pref.onboardingStep] = min(max(step, 0), stepCount - 1)
+        Prefs[Pref.onboardingStep] = step
     }
 }
 
 struct OnboardingView: View {
-    @AppStorage(Pref.onboardingStep.name) private var storedStep = Pref.onboardingStep.defaultValue
+    @AppStorage(Pref.onboardingStep.name) private var step = Pref.onboardingStep.defaultValue
     @ObservedObject private var permissions = Permissions.shared
     @State private var forward = true
 
     static let size = CGSize(width: 460, height: 640)
 
-    private var step: Int { min(max(storedStep, 0), OnboardingWindow.stepCount - 1) }
-    private var isLast: Bool { step == OnboardingWindow.stepCount - 1 }
+    private var isWelcome: Bool { step == .welcome }
 
     private var canContinue: Bool {
-        step == 1 ? permissions.isGranted(.screenRecording) : true
+        step == .screenRecording ? permissions.isGranted(.screenRecording) : true
     }
 
     private var primaryTitle: String {
         switch step {
-        case 0: "Get Started"
-        case 3: [Permission.microphone, .camera, .accessibility].contains(where: permissions.isGranted) ? "Continue" : "Skip for Now"
-        case OnboardingWindow.stepCount - 1: "Start Using Screenme"
-        default: "Continue"
+        case .welcome: "Get Started"
+        case .permissions: [Permission.microphone, .camera, .accessibility].contains(where: permissions.isGranted) ? "Continue" : "Skip for Now"
+        case .done: "Start Using Screenme"
+        case .screenRecording, .shortcuts, .preferences: "Continue"
         }
     }
 
@@ -66,11 +71,11 @@ struct OnboardingView: View {
             // Large on the first page, a small mark in the corner after it.
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: step == 0 ? 96 : 36, height: step == 0 ? 96 : 36)
+                .frame(width: isWelcome ? 96 : 36, height: isWelcome ? 96 : 36)
                 // The icon's own margin, so its edge lines up with the text.
-                .padding(.leading, step == 0 ? -9 : -3)
-                .padding(.top, step == 0 ? 56 : 28)
-                .padding(.bottom, step == 0 ? Space.xxl : Space.xxxl)
+                .padding(.leading, isWelcome ? -9 : -3)
+                .padding(.top, isWelcome ? 56 : 28)
+                .padding(.bottom, isWelcome ? Space.xxl : Space.xxxl)
                 .accessibilityHidden(true)
             page
                 .id(step)
@@ -90,12 +95,12 @@ struct OnboardingView: View {
     @ViewBuilder
     private var page: some View {
         switch step {
-        case 0: WelcomeStep()
-        case 1: ScreenRecordingStep()
-        case 2: ShortcutsStep()
-        case 3: OptionalPermissionsStep()
-        case 4: PreferencesStep()
-        default: DoneStep()
+        case .welcome: WelcomeStep()
+        case .screenRecording: ScreenRecordingStep()
+        case .shortcuts: ShortcutsStep()
+        case .permissions: OptionalPermissionsStep()
+        case .preferences: PreferencesStep()
+        case .done: DoneStep()
         }
     }
 
@@ -103,21 +108,21 @@ struct OnboardingView: View {
 
     private var footer: some View {
         HStack(spacing: Space.l) {
-            if step > 0 {
-                GlassCapsuleButton(title: "Back", height: GlassMetrics.actionHeight) { go(step - 1) }
+            if let previous = step.previous {
+                GlassCapsuleButton(title: "Back", height: GlassMetrics.actionHeight) { go(previous) }
             }
             HStack(spacing: Space.s) {
-                ForEach(0..<OnboardingWindow.stepCount, id: \.self) { index in
+                ForEach(OnboardingStep.allCases, id: \.self) { item in
                     Capsule()
-                        .fill(index == step ? Palette.accent : Palette.strongHairline)
-                        .frame(width: index == step ? 18 : 6, height: 6)
+                        .fill(item == step ? Palette.accent : Palette.strongHairline)
+                        .frame(width: item == step ? 18 : 6, height: 6)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step + 1) of \(OnboardingWindow.stepCount)")
+            .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
             Spacer()
             GlassCapsuleButton(title: primaryTitle, height: GlassMetrics.actionHeight, isProminent: true) {
-                if isLast { finish() } else { go(step + 1) }
+                if let next = step.next { go(next) } else { finish() }
             }
             .keyboardShortcut(.defaultAction)
             .disabled(!canContinue)
@@ -125,15 +130,14 @@ struct OnboardingView: View {
         .padding(.top, Space.xl)
     }
 
-    private func go(_ target: Int) {
-        let clamped = min(max(target, 0), OnboardingWindow.stepCount - 1)
-        forward = clamped > step
-        withAnimation(.panelIfAllowed) { storedStep = clamped }
+    private func go(_ target: OnboardingStep) {
+        forward = target.rawValue > step.rawValue
+        withAnimation(.panelIfAllowed) { step = target }
     }
 
     private func finish() {
         Prefs[Pref.onboardingDone] = true
-        Prefs[Pref.onboardingStep] = 0
+        Prefs[Pref.onboardingStep] = .welcome
         WindowPresenter.shared.close("onboarding")
     }
 }

@@ -3,6 +3,52 @@ import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
 
+/// What a recording starts with. Whoever holds it owns the camera preview and the bar, both on screen.
+@MainActor
+struct RecordingSetup {
+    let target: CaptureTarget
+    let settings: RecordingSettings
+    var webcam: WebcamBubble?
+    /// The bar the user pressed Record in; nil when the recording starts without asking.
+    var bar: RecordingBar?
+
+    /// Annotate for AI: its own settings, no questions.
+    static func annotating(_ target: CaptureTarget) -> RecordingSetup {
+        RecordingSetup(target: target, settings: PreRecordUI.sanitized(.annotating))
+    }
+
+    /// What the bar would record with if the user pressed Record at once, for a recording started by a link:
+    /// the saved settings and, when they ask for it, the camera bubble, already showing.
+    static func saved(_ target: CaptureTarget) -> RecordingSetup {
+        var settings = PreRecordUI.sanitized(.saved)
+        let webcam = settings.webcam ? PreRecordUI.showWebcam(near: target, settings: settings) : nil
+        if webcam == nil { settings.webcam = false }
+        return RecordingSetup(target: target, settings: settings, webcam: webcam)
+    }
+
+    /// Shows the bar until the user records or cancels (nil). Picking another source there brings the bar back next
+    /// to it; backing out of the picker keeps the one there was.
+    static func ask(_ target: CaptureTarget) async -> RecordingSetup? {
+        var target = target
+        while true {
+            switch await PreRecordUI(target: target).run() {
+            case .record(let setup): return setup
+            case .cancel: return nil
+            case .pick(.screen): target = .display(screenToPick(after: target))
+            case .pick(.window): target = await SelectionOverlay.select(.window)?.target ?? target
+            case .pick(.area): target = await SelectionOverlay.select(.recording)?.target ?? target
+            }
+        }
+    }
+
+    /// The screen `target` is on, or the next one when it is a whole screen already.
+    private static func screenToPick(after target: CaptureTarget) -> NSScreen {
+        let current = Placement.screen(for: target)
+        guard case .display = target, let index = NSScreen.screens.firstIndex(where: { $0.displayID == current.displayID }) else { return current }
+        return NSScreen.screens[(index + 1) % NSScreen.screens.count]
+    }
+}
+
 /// The compact bar shown next to the area before recording starts, with the camera preview and the dimming.
 /// The user edits a copy of the recording settings; every change is saved for next time.
 @MainActor
@@ -32,14 +78,11 @@ final class PreRecordUI: ObservableObject {
     }
 
     enum Outcome {
-        /// Record with these settings. The caller now owns the camera preview and the bar, still on screen.
-        case record(RecordingSettings, WebcamBubble?, RecordingBar)
+        case record(RecordingSetup)
         /// The user wants to record something else: pick it and show the bar again.
         case pick(Source)
         case cancel
     }
-
-    private enum Choice { case record, pick(Source), cancel }
 
     private let target: CaptureTarget
     /// What `target` is, lit in the bar.
@@ -50,11 +93,10 @@ final class PreRecordUI: ObservableObject {
         case .area: .area
         }
     }
-    private var dimmer: AreaDimmer?
     private var bar: RecordingBar?
     private var keyMonitor: Any?
     private var escape: TemporaryHotKey?
-    private var continuation: CheckedContinuation<Choice, Never>?
+    private var continuation: CheckedContinuation<Outcome, Never>?
     /// The camera preview. The recording takes it over.
     private var webcam: WebcamBubble?
 
@@ -72,17 +114,8 @@ final class PreRecordUI: ObservableObject {
         return settings
     }
 
-    /// What the bar would record with if the user pressed Record at once, for a recording started by a link:
-    /// the saved settings and, when they ask for it, the camera bubble, already showing. The caller owns the bubble.
-    static func savedChoice(for target: CaptureTarget) -> (RecordingSettings, WebcamBubble?) {
-        var settings = sanitized(.saved)
-        let webcam = settings.webcam ? showWebcam(near: target, settings: settings) : nil
-        if webcam == nil { settings.webcam = false }
-        return (settings, webcam)
-    }
-
     /// The camera bubble next to the area, showing. Nil, with a toast, when there is no camera.
-    private static func showWebcam(near target: CaptureTarget, settings: RecordingSettings) -> WebcamBubble? {
+    static func showWebcam(near target: CaptureTarget, settings: RecordingSettings) -> WebcamBubble? {
         guard let bubble = WebcamBubble(near: target.cocoaFrame, size: settings.webcamSize, deviceID: settings.webcamID) else {
             Toast.show("No camera found", symbol: "video.slash.fill")
             return nil
@@ -98,10 +131,9 @@ final class PreRecordUI: ObservableObject {
 
         let dimmer = AreaDimmer(area: frame, screen: screen)
         dimmer.show()
-        self.dimmer = dimmer
 
         let bar = RecordingBar(PreRecordBar(model: self,
-                                            record: { [weak self] in self?.finish(.record) },
+                                            record: { [weak self] in self?.record() },
                                             pick: { [weak self] in self?.finish(.pick($0)) },
                                             cancel: { [weak self] in self?.finish(.cancel) }),
                                near: frame, on: screen, takesKeyboard: true)
@@ -111,28 +143,19 @@ final class PreRecordUI: ObservableObject {
         installKeyMonitors()
         setWebcam(settings.webcam)
 
-        let choice = await withCheckedContinuation { continuation = $0 }
+        let outcome = await withCheckedContinuation { continuation = $0 }
         removeKeyMonitors()
-        self.bar = nil
-        self.dimmer?.close()
-        self.dimmer = nil
-
-        let webcam = self.webcam
-        self.webcam = nil
+        dimmer.close()
         webcam?.onResize = nil
-        switch choice {
-        case .record:
+        if case .record = outcome {
             bar.settle()
-            return .record(settings, webcam, bar)
-        case .pick(let source):
+        } else {
             bar.close()
             webcam?.close()
-            return .pick(source)
-        case .cancel:
-            bar.close()
-            webcam?.close()
-            return .cancel
         }
+        self.bar = nil
+        webcam = nil
+        return outcome
     }
 
     func refreshDevices() {
@@ -174,10 +197,14 @@ final class PreRecordUI: ObservableObject {
         if on, !Permission.accessibility.isGranted { Permission.accessibility.request() }
     }
 
-    private func finish(_ choice: Choice) {
+    private func record() {
+        finish(.record(RecordingSetup(target: target, settings: settings, webcam: webcam, bar: bar)))
+    }
+
+    private func finish(_ outcome: Outcome) {
         guard let continuation else { return }
         self.continuation = nil
-        continuation.resume(returning: choice)
+        continuation.resume(returning: outcome)
     }
 
     /// Opens or closes the camera preview while the bar is up.
@@ -202,7 +229,7 @@ final class PreRecordUI: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             switch Int(event.keyCode) {
-            case kVK_Return, kVK_ANSI_KeypadEnter: finish(.record)
+            case kVK_Return, kVK_ANSI_KeypadEnter: record()
             // Reaches here only when the Esc hot key could not be registered (another app holds Esc).
             case kVK_Escape: finish(.cancel)
             default: return event

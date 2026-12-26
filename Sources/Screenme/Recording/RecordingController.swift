@@ -70,24 +70,21 @@ final class RecordingController {
             }
         }
 
-        var target = target
-        let settings: RecordingSettings
-        let webcam: WebcamBubble?
-        var bar: RecordingBar?
+        let setup: RecordingSetup
         if annotating {
-            (settings, webcam) = (PreRecordUI.sanitized(.annotating), nil)
+            setup = .annotating(target)
         } else if usingSavedSettings {
-            (settings, webcam) = PreRecordUI.savedChoice(for: target)
+            setup = .saved(target)
         } else {
-            guard let choice = await askInBar(&target) else { return }
-            (settings, webcam, bar) = choice
+            guard let asked = await RecordingSetup.ask(target) else { return }
+            setup = asked
         }
-        let preparing = Session(target: target, settings: settings, webcam: webcam, bar: bar, annotating: annotating)
+        let preparing = Session(setup, annotating: annotating)
         session = preparing
 
         await preparing.hideDesktopIcons()
-        if settings.countdown > 0 {
-            guard await Countdown.run(seconds: settings.countdown, around: target.cocoaFrame) else { return }
+        if setup.settings.countdown > 0 {
+            guard await Countdown.run(seconds: setup.settings.countdown, around: setup.target.cocoaFrame) else { return }
         }
 
         // Capture with the user's app in front, so it records as active and keeps the keyboard.
@@ -95,27 +92,6 @@ final class RecordingController {
         try await preparing.begin()
         phase = .running(preparing)
         if Prefs[Pref.playSounds] { NSSound(named: "Pop")?.play() }
-    }
-
-    /// Shows the pre-record bar until the user records or cancels. Picking another source there changes `target` and
-    /// brings the bar back next to it; backing out of the picker keeps the one there was.
-    private func askInBar(_ target: inout CaptureTarget) async -> (RecordingSettings, WebcamBubble?, RecordingBar)? {
-        while true {
-            switch await PreRecordUI(target: target).run() {
-            case .record(let settings, let webcam, let bar): return (settings, webcam, bar)
-            case .cancel: return nil
-            case .pick(.screen): target = .display(screenToPick(after: target))
-            case .pick(.window): target = await SelectionOverlay.select(.window)?.target ?? target
-            case .pick(.area): target = await SelectionOverlay.select(.recording)?.target ?? target
-            }
-        }
-    }
-
-    /// The screen `target` is on, or the next one when it is a whole screen already.
-    private func screenToPick(after target: CaptureTarget) -> NSScreen {
-        let current = Placement.screen(for: target)
-        guard case .display = target, let index = NSScreen.screens.firstIndex(where: { $0.displayID == current.displayID }) else { return current }
-        return NSScreen.screens[(index + 1) % NSScreen.screens.count]
     }
 
     // MARK: Stop
@@ -294,11 +270,11 @@ private final class Session {
     private var filmsEffects = false
     private var penTurnedDrawingOn = false
 
-    init(target: CaptureTarget, settings: RecordingSettings, webcam: WebcamBubble?, bar: RecordingBar?, annotating: Bool) {
-        self.target = target
-        self.settings = settings
-        self.webcam = webcam
-        self.bar = bar
+    init(_ setup: RecordingSetup, annotating: Bool) {
+        target = setup.target
+        settings = setup.settings
+        webcam = setup.webcam
+        bar = setup.bar
         self.annotating = annotating
     }
 

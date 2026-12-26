@@ -325,11 +325,12 @@ struct GlassActionCapsule: View {
 // MARK: - HUD surface
 
 extension View {
-    /// The surface of floating HUDs and toasts: Liquid Glass with a hairline
-    /// so it keeps its edge over content of the same brightness.
+    /// The surface of floating HUDs and toasts: Liquid Glass tinted with `panel`,
+    /// so labels and fills stay readable over content of the opposite brightness,
+    /// with a hairline so it keeps its edge over content of the same one.
     func glassHUD(radius: CGFloat = Radius.hud) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return glassEffect(.regular, in: shape)
+        return glassEffect(.regular.tint(Palette.panel.opacity(0.7)), in: shape)
             .overlay { shape.strokeBorder(Color.ink.opacity(0.10), lineWidth: 0.5).allowsHitTesting(false) }
     }
 }

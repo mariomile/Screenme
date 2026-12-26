@@ -160,11 +160,11 @@ class ScreenmeUITestCase: XCTestCase {
     /// Shows `text` in a window of the test runner, in front at a known place, and returns its frame in
     /// top-left screen points. Tests capture this window, never the user's apps. A normal window level, because
     /// `capture-window` picks normal windows.
-    func showTestWindow(_ text: String, size: CGSize = CGSize(width: 760, height: 220)) -> CGRect {
+    func showTestWindow(_ text: String, size: CGSize = CGSize(width: 760, height: 220), background: NSColor = .white) -> CGRect {
         let screen = NSScreen.screens[0].frame
         let cocoa = CGRect(x: 120, y: screen.height - 140 - size.height, width: size.width, height: size.height)
         let window = NSWindow(contentRect: cocoa, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.backgroundColor = .white
+        window.backgroundColor = background
         window.isReleasedWhenClosed = false
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 28, weight: .medium)

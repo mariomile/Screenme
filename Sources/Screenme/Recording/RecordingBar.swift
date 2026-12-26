@@ -52,7 +52,7 @@ final class RecordingBar {
         }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return panel.setFrame(frame, display: true) }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.32
+            context.duration = Animation.panelDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             panel.animator().setFrame(frame, display: true)
         } completionHandler: {

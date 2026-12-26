@@ -47,4 +47,34 @@ final class RecordingUITests: ScreenmeUITestCase {
         run("record-screen")
         waitForCaptures(1, ofType: "mp4", timeout: 15)
     }
+
+    func testTheBarKeepsItsSourceWhenAPickIsCancelledCancelsAndRecords() {
+        launch()
+        openBar()
+        // Another source, then a change of mind: the bar comes back.
+        app.buttons["Window"].click()
+        XCTAssertTrue(eventually { !self.app.buttons["Window"].exists }, "the bar leaves for the picker")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Window"].waitForExistence(timeout: 5), "the bar comes back")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(eventually { !self.app.buttons["Window"].exists }, "Esc closes the bar")
+
+        openBar()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Restart"].waitForExistence(timeout: 10), "the bar turns into the controls")
+        XCTAssertFalse(app.buttons["Window"].exists)
+        sleep(1)
+        run("record-screen")
+        waitForCaptures(1, ofType: "mp4", timeout: 15)
+        XCTAssertTrue(eventually { !self.app.buttons["Restart"].exists }, "the controls close")
+    }
+
+    /// Opens the picker and takes the whole screen with Return, which shows the bar.
+    private func openBar() {
+        let before = app.windows.count + app.dialogs.count
+        run("record-screen")
+        XCTAssertTrue(eventually { self.app.windows.count + self.app.dialogs.count > before }, "the picker should open")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Window"].waitForExistence(timeout: 5), "the bar should open")
+    }
 }

@@ -35,13 +35,13 @@ final class QuickAccess {
     /// file before any action and goes away when writing it fails.
     func show(_ item: CaptureItem, preview: CGImage? = nil, file: Task<URL, Error>) {
         // A new version of a capture already on screen replaces its card.
-        for old in cards where old.model.item.url == item.url && !old.isDismissing { remove(old) }
+        for old in cards where old.model.item.url == item.url && old.phase != .leaving { remove(old) }
 
         let screen = NSScreen.underMouse
         let card = QuickAccessCard(item: item, screen: screen, owner: self, preview: preview, file: file)
         cards.append(card)
         // A new capture brings a tucked stack back: it is what the user is about to use.
-        setTucked(false, on: screen)
+        for card in stack(on: screen) { card.setTucked(false) }
         trimOverflow(on: screen)
         layout()
         card.slideIn()
@@ -49,11 +49,16 @@ final class QuickAccess {
 
     // MARK: Layout
 
+    /// The cards on `screen`, oldest first, without the ones sliding out.
+    private func stack(on screen: NSScreen) -> [QuickAccessCard] {
+        cards.filter { $0.screen.displayID == screen.displayID && $0.phase != .leaving }
+    }
+
     /// Stacks the cards of each screen in its corner, newest at the bottom.
     private func layout() {
         let rightSide = Prefs[Pref.quickAccessPosition] == .bottomRight
         var offsets: [CGDirectDisplayID: CGFloat] = [:]
-        for card in cards.reversed() where !card.isDismissing {
+        for card in cards.reversed() where card.phase != .leaving {
             let area = card.screen.visibleFrame
             let x = rightSide ? area.maxX - margin - card.size.width - Self.inset : area.minX + margin - Self.inset
             let offset = offsets[card.screen.displayID, default: 0]
@@ -67,12 +72,12 @@ final class QuickAccess {
 
     /// Slides the whole stack of `screen` out through its edge, leaving a handle there, or back.
     func setTucked(_ tucked: Bool, on screen: NSScreen) {
-        for card in cards where card.screen.displayID == screen.displayID { card.setTucked(tucked) }
+        for card in stack(on: screen) { card.setTucked(tucked) }
         layout()
     }
 
     func clear(_ screen: NSScreen) {
-        for card in cards where card.screen.displayID == screen.displayID { dismiss(card) }
+        for card in stack(on: screen) { dismiss(card) }
     }
 
     private func updateControls(stackHeights: [CGDirectDisplayID: CGFloat], rightSide: Bool) {
@@ -81,12 +86,12 @@ final class QuickAccess {
             controls[id] = nil
         }
         for (id, height) in stackHeights {
-            let stack = cards.filter { $0.screen.displayID == id && !$0.isDismissing }
-            guard let screen = stack.first?.screen else { continue }
+            guard let screen = cards.first(where: { $0.screen.displayID == id })?.screen else { continue }
+            let stack = stack(on: screen)
             let panel = controls[id] ?? QuickAccessStackControls(
                 tuck: { [weak self] in self?.setTucked($0, on: screen) }, clear: { [weak self] in self?.clear(screen) })
             controls[id] = panel
-            panel.update(count: stack.count, tucked: stack.allSatisfy(\.isTucked), rightSide: rightSide,
+            panel.update(count: stack.count, tucked: stack.allSatisfy { $0.phase == .tucked }, rightSide: rightSide,
                          area: screen.visibleFrame, stackTop: screen.visibleFrame.minY + margin + height, margin: margin)
         }
     }
@@ -94,7 +99,7 @@ final class QuickAccess {
     /// Drops the oldest cards when the stack would not fit on the screen.
     private func trimOverflow(on screen: NSScreen) {
         while true {
-            let stack = cards.filter { $0.screen.displayID == screen.displayID && !$0.isDismissing }
+            let stack = stack(on: screen)
             let height = stack.reduce(margin) { $0 + $1.size.height + gap }
             guard height + QuickAccessStackControls.height > screen.visibleFrame.height - margin, stack.count > 1, let oldest = stack.first else { return }
             dismiss(oldest)
@@ -107,9 +112,7 @@ final class QuickAccess {
     func dismiss(_ card: QuickAccessCard, velocity: CGFloat = 0) {
         // A card already removed (replaced by a new version mid-drag) is off screen: animating it would start a
         // display link that never fires and never lets the card go.
-        guard !card.isDismissing, cards.contains(where: { $0 === card }) else { return }
-        // A tucked card is already off screen, where its slide-out would never run.
-        if card.isTucked { return remove(card) }
+        guard card.phase != .leaving, cards.contains(where: { $0 === card }) else { return }
         card.slideOut(velocity: velocity)
         layout()
     }

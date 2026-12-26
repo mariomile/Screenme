@@ -5,9 +5,9 @@ The work list for this checkout: one row per piece of work, in the order it will
 ## Last session
 **Date:** 2026-12-26 · **By:** Claude, for Mario
 **Branch:** new-look
-**Did:** Stage 1 of docs/plans/screendrop-level.md (the new look) built, reviewed, installed on Mario's Mac and measured: launch, memory and captures within 10% of before. All 322 unit tests pass (text recognition works again, no restart needed). Interface tests: 18 of 20 pass, 1 skipped, the watermark one fails only while a macOS permission notice covers the area it captures and passes elsewhere on the screen. The GIF test read a still, unfinished file: fixed. A recording from the new bar works
-**Stopped at:** pull request 5 is a draft; Mario asked for a strict code quality review and an independent one is running, no findings yet. Loom's Record for Agent video watched and compared with Screenme (row 5)
-**Next:** fix what the review finds, merge pull request 5, then row 5, then stage 2, the Library
+**Did:** Strict code quality review of stage 1 of docs/plans/screendrop-level.md (the new look), done by an independent reviewer, and all nine findings fixed. Users notice two: Settings search finds a page by the names written on it, and the recording bar stays readable over a white page. All 324 unit tests pass; every interface test passes, translation skipped. New interface test for the recording bar; the watermark test no longer depends on what is on screen. Installed on Mario's Mac
+**Stopped at:** pull request 5 is a draft with the fixes in it, waiting for Mario's yes to merge
+**Next:** merge pull request 5, then row 5, then stage 2, the Library
 
 ## Open
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
