@@ -36,8 +36,14 @@ enum AIReporter {
     /// a terminal or a text field the summary.
     @MainActor
     static func copy(_ report: AIReport, to pasteboard: NSPasteboard = .general) {
+        copy(report.summary, with: report, to: pasteboard)
+    }
+
+    /// `text` with the report's contact sheet.
+    @MainActor
+    static func copy(_ text: String, with report: AIReport, to pasteboard: NSPasteboard = .general) {
         let entry = NSPasteboardItem()
-        entry.setString(report.summary, forType: .string)
+        entry.setString(text, forType: .string)
         if let sheet = try? Data(contentsOf: report.folder.appendingPathComponent(ReportLayout.contactSheet)) {
             entry.setData(sheet, forType: .png)
         }
@@ -89,9 +95,11 @@ enum AIReporter {
         // What was said, and small pictures of the whole video for the screen changes, worked out side by side.
         async let spoken = narration(of: asset)
         async let sampled = FrameSampler.samples(of: asset, duration: duration)
-        let said = try await spoken
+        let hideSensitive = Prefs[Pref.hideSensitiveWhenSharing]
+        let said = hideSensitive ? try await spoken.hidingSensitive() : try await spoken
         let samples = try await sampled
         progress(0.75)
+        let events = hideSensitive ? events?.hidingSensitive() : events
 
         var keyframes = Keyframes.select(words: said.transcript.words, events: events, samples: samples, duration: duration)
         if autoCrop, let events {
@@ -99,13 +107,13 @@ enum AIReporter {
         }
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let environment = AIReport.Environment(
-            app: context.app, window: context.window, page: context.page,
+            app: context.app, window: hideSensitive ? context.window.map { SensitiveInfo.mask($0).text } : context.window,
+            page: hideSensitive ? context.page.map(SensitiveInfo.mask(address:)) : context.page,
             system: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", screen: screen,
             video: AIReport.Environment.Video(width: Int(abs(natural.width)), height: Int(abs(natural.height)), duration: duration),
             // Whole seconds, as report.json keeps it.
             date: Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.rounded(.down)))
         var report = AIReport(folder: building, environment: environment, narration: said, recording: events, keyframes: keyframes)
-        let hideSensitive = Prefs[Pref.hideSensitiveWhenSharing]
 
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true

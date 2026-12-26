@@ -34,15 +34,22 @@ final class RecordingClock: ObservableObject {
     }
 }
 
-/// The recording bar while it records: time, pause, stop, draw, restart and discard.
+/// The recording bar while it records: time, pause, stop, draw, restart and discard. In a recording for an agent also
+/// the element tool and small pictures of what was pointed at.
 struct RecordingControls: View {
     @ObservedObject var clock: RecordingClock
     @ObservedObject var drawing: LiveDrawing
+    /// Nil in an ordinary recording.
+    let pointed: PointedShots?
     let togglePause: () -> Void
     let stop: () -> Void
     let toggleDraw: () -> Void
+    let togglePointing: () -> Void
     let restart: () -> Void
     let discard: () -> Void
+
+    private var isPointing: Bool { drawing.isOn && drawing.tool == .element }
+    private var isDrawing: Bool { drawing.isOn && !(pointed != nil && isPointing) }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -55,7 +62,7 @@ struct RecordingControls: View {
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(title: "Stop", "Ends the recording and opens it in Quick Access.")
+            .help(title: "Stop", pointed == nil ? "Ends the recording and opens it in Quick Access." : "Ends the recording and turns it into tasks for your agent.")
 
             TimelineView(.periodic(from: .now, by: 0.1)) { context in
                 Text(Duration.format(clock.elapsed(at: context.date), tenths: true))
@@ -72,10 +79,18 @@ struct RecordingControls: View {
             SymbolButton(clock.isPaused ? "Resume" : "Pause", symbol: clock.isPaused ? "play.fill" : "pause.fill",
                          help: clock.isPaused ? "Continues the same recording." : "Stops recording for a moment; the paused time is left out of the video.",
                          style: .bar(), action: togglePause)
-            SymbolButton(drawing.isOn ? "Stop Drawing  ⌥⌘D or Esc" : "Draw  ⌥⌘D", symbol: "pencil.tip.crop.circle",
-                         help: drawing.isOn ? "Clicks go to your apps again."
+            if pointed != nil {
+                SymbolButton(isPointing ? "Stop Pointing  Esc" : LiveDrawTool.element.title, symbol: LiveDrawTool.element.symbol,
+                             help: isPointing ? "Clicks go to your apps again." : LiveDrawTool.element.help,
+                             style: .bar(active: isPointing), action: togglePointing)
+                    .disabled(clock.isPaused)
+            }
+            SymbolButton(isDrawing ? "Stop Drawing  ⌥⌘D or Esc" : "Draw  ⌥⌘D", symbol: "pencil.tip.crop.circle",
+                         help: isDrawing ? "Clicks go to your apps again."
                                             : "Draw on the screen to point things out: pen, arrow, rectangle or highlighter. The drawings are part of the video.",
-                         style: .bar(active: drawing.isOn), action: toggleDraw)
+                         style: .bar(active: isDrawing), action: toggleDraw)
+                .disabled(clock.isPaused)
+            if let pointed { PointedStrip(pointed: pointed) }
             SymbolButton("Restart", symbol: "arrow.counterclockwise",
                          help: "Throws away what you recorded so far and starts again, without a countdown.", style: .bar(), action: restart)
             SymbolButton("Discard", symbol: "trash", help: "Stops and deletes the recording.", style: .bar(), action: discard)

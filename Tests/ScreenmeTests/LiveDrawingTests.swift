@@ -18,7 +18,7 @@ final class LiveDrawingTests: XCTestCase {
         }
         func pins() -> [Int] {
             events.events.compactMap { event in
-                guard case .pin(let number, _) = event.action else { return nil }
+                guard case .pin(let number, _, _) = event.action else { return nil }
                 return number
             }
         }

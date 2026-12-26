@@ -20,6 +20,34 @@ struct RecordingEvents: Codable, Equatable {
         return try encoder.encode(self)
     }
 
+    /// With what Hide sensitive info when sharing finds in element names, window titles and pages masked.
+    func hidingSensitive() -> RecordingEvents {
+        func mask(_ text: String) -> String { SensitiveInfo.mask(text).text }
+        var masked = self
+        for index in masked.events.indices {
+            switch masked.events[index].action {
+            case .click(let point, let button, let element):
+                masked.events[index].action = .click(point, button, element: element.map(mask))
+            case .drag(let from, let to, let until, let element):
+                masked.events[index].action = .drag(from: from, to: to, until: until, element: element.map(mask))
+            case .pin(let number, let point, let element?):
+                masked.events[index].action = .pin(number, at: point, element: RecordingEvent.Element(name: element.name.map(mask), box: element.box))
+            case .page(let title, let url):
+                masked.events[index].action = .page(title: mask(title), url: SensitiveInfo.mask(address: url))
+            case .app(let name, let window):
+                masked.events[index].action = .app(name, window: window.map(mask))
+            case .pin, .scroll, .shortcut, .drawing:
+                break
+            }
+        }
+        for index in masked.windows?.indices ?? 0..<0 {
+            for window in masked.windows![index].windows.indices {
+                masked.windows![index].windows[window].title = masked.windows![index].windows[window].title.map(mask)
+            }
+        }
+        return masked
+    }
+
     // MARK: Store
 
     @MainActor private static var recorded: [URL: RecordingEvents] = [:]
@@ -62,6 +90,9 @@ final class RecordingEventRecorder {
     private let area: CGRect
     private let recordsWindows: Bool
     private let cursorless: Bool
+    private let forAgent: Bool
+    /// Called with each pin and drawing as it is recorded.
+    var onPoint: ((RecordingEvent) -> Void)?
     private var time: @Sendable () -> Double?
     private var cursor: CursorRecorder
     private(set) var events: [RecordingEvent] = []
@@ -74,11 +105,13 @@ final class RecordingEventRecorder {
 
     /// `area` is the recorded area in global Cocoa coordinates. `recordsWindows` (display and area recordings) also
     /// records the windows over it, so the report can crop each keyframe to where things happened. `cursorless`: the
-    /// recording is filmed without the cursor (Smooth cursor).
-    init(area: CGRect, recordsWindows: Bool, cursorless: Bool, time: @escaping @Sendable () -> Double?) {
+    /// recording is filmed without the cursor (Smooth cursor). `forAgent`: also records the pages the browser shows, and
+    /// asks browsers and web apps to name what is clicked inside a page.
+    init(area: CGRect, recordsWindows: Bool, cursorless: Bool, forAgent: Bool = false, time: @escaping @Sendable () -> Double?) {
         self.area = area
         self.recordsWindows = recordsWindows
         self.cursorless = cursorless
+        self.forAgent = forAgent
         self.time = time
         cursor = CursorRecorder(area: area, hidden: cursorless, time: time)
     }
@@ -90,6 +123,7 @@ final class RecordingEventRecorder {
     }
 
     func start() {
+        AppAccessibility.start()
         cursor.start()
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { [weak self] event in
             let type = event.type
@@ -116,6 +150,7 @@ final class RecordingEventRecorder {
         monitors.removeAll()
         poll?.invalidate()
         poll = nil
+        AppAccessibility.stop()
     }
 
     /// A restart: what was recorded so far belongs to the take that was thrown away. The new take runs on `time`.
@@ -128,21 +163,35 @@ final class RecordingEventRecorder {
         windows.removeAll()
         pressed = nil
         lastApp = nil
+        lastPage = nil
         take += 1
         look()
     }
 
     func addDrawing(_ tool: LiveDrawTool, color: LiveDrawColor, box: CGRect, tip: CGPoint?) {
-        add { .drawing(tool, color: color, box: box, tip: tip, time: $0) }
+        add { .drawing(tool, color: color, box: box, tip: tip, time: $0) }.map { onPoint?($0) }
     }
 
-    func addPin(_ number: Int, at point: CGPoint) {
-        add { .pin(number, at: point, time: $0) }
+    /// Records a pin now. `element` finds what it was dropped on, which takes its app a moment.
+    func addPin(_ number: Int, at point: CGPoint, element: @escaping @MainActor () async -> RecordingEvent.Element?) {
+        guard var pin = add({ .pin(number, at: point, time: $0) }) else { return }
+        let take = self.take
+        Task {
+            let element = await element()
+            guard self.take == take, let index = events.firstIndex(of: pin) else { return }
+            pin.action = .pin(number, at: pin.point ?? point, element: element)
+            events[index] = pin
+            onPoint?(pin)
+        }
     }
 
-    private func add(_ make: (Double) -> RecordingEvent) {
-        guard let now = time() else { return }
-        events.append(make(now))
+    /// The event added, nil while paused.
+    @discardableResult
+    private func add(_ make: (Double) -> RecordingEvent) -> RecordingEvent? {
+        guard let now = time() else { return nil }
+        let event = make(now)
+        events.append(event)
+        return event
     }
 
     // MARK: Clicks
@@ -181,7 +230,7 @@ final class RecordingEventRecorder {
         // Accessibility asks the clicked app, which is busy with the click: never on the main thread.
         let global = CGPoint(x: location.x, y: CaptureTarget.primaryHeight - location.y)
         Task.detached {
-            guard let name = Self.element(at: global) else { return }
+            guard let name = ScreenElement.at(global)?.name else { return }
             await MainActor.run {
                 guard self.take == take, index < self.events.count,
                       case .click(let point, let button, nil) = self.events[index].action else { return }
@@ -214,32 +263,6 @@ final class RecordingEventRecorder {
         events.append(.scroll(at: local(location), direction, time: now))
     }
 
-    /// `button "Save"`: the role and the title or description of the element at a point in global top-left
-    /// coordinates. Never its value, which may be typed text.
-    nonisolated static func element(at point: CGPoint) -> String? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.3)
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, let hit else { return nil }
-        func string(_ attribute: String) -> String? {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(hit, attribute as CFString, &value) == .success else { return nil }
-            return value as? String
-        }
-        return describe(role: string(kAXRoleDescriptionAttribute) ?? string(kAXRoleAttribute),
-                        name: string(kAXTitleAttribute) ?? string(kAXDescriptionAttribute))
-    }
-
-    /// `button "Save"`, `button`, or nil when there is nothing to say. Long names are cut at 80 characters.
-    nonisolated static func describe(role: String?, name: String?) -> String? {
-        var role = role?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if role.hasPrefix("AX") { role = String(role.dropFirst(2)).lowercased() }
-        var name = name?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") ?? ""
-        if name.count > 80 { name = String(name.prefix(80)) + "…" }
-        let parts = [role, name.isEmpty ? "" : "\"\(name)\""].filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
-    }
-
     // MARK: Apps and windows
 
     /// At the start and once a second: the front app and the windows over the area, from one copy of the window list.
@@ -247,6 +270,7 @@ final class RecordingEventRecorder {
         let windows = OnScreenWindow.others()
         checkFrontApp(windows)
         checkWindows(windows)
+        if forAgent { checkPage(windows) }
     }
 
     /// Adds an event when the frontmost app or its front window changed. Screenme itself is not an app switch.
@@ -259,7 +283,29 @@ final class RecordingEventRecorder {
         if let lastApp, lastApp.app == name, lastApp.window == window { return }
         guard let now = time() else { return }
         lastApp = (name, window)
+        if forAgent { AppAccessibility.open(app.processIdentifier) }
         events.append(.app(name, window: window, time: now))
+    }
+
+    private var lastPage: String?
+    private var isReadingPage = false
+
+    /// Adds an event when the browser in front, over the area, shows another page. Asked every time and not only when
+    /// the window's title changes: web apps often keep one title for all their pages.
+    private func checkPage(_ windows: [OnScreenWindow]) {
+        guard !isReadingPage, let now = time(), let app = NSWorkspace.shared.frontmostApplication, let bundleID = app.bundleIdentifier,
+              BrowserPage.isBrowser(bundleID),
+              windows.first(where: { $0.pid == app.processIdentifier })?.bounds.intersects(area.cocoaFlipped) == true else { return }
+        isReadingPage = true
+        let take = self.take
+        Task {
+            // Never a permission question in the middle of a recording: `PreRecordUI` asks before it.
+            let page = await BrowserPage.isAllowed(in: bundleID) ? await BrowserPage.current(in: bundleID) : nil
+            isReadingPage = false
+            guard let page, self.take == take, page.url != lastPage else { return }
+            lastPage = page.url
+            events.append(.page(page.title, url: page.url, time: now))
+        }
     }
 
     /// Stores the windows over the area when they changed since the last look.

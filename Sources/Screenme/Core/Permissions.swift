@@ -25,7 +25,7 @@ enum Permission: CaseIterable, Identifiable {
         case .screenRecording: "Required to take screenshots and record the screen."
         case .microphone: "Records your voice in screen recordings."
         case .camera: "Shows your webcam in screen recordings."
-        case .accessibility: "Shows keystrokes in recordings and drives scrolling capture."
+        case .accessibility: "Shows keystrokes in recordings, names what you click and point at, and drives scrolling capture."
         }
     }
 

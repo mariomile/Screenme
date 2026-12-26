@@ -35,6 +35,7 @@ targets:
         NSMicrophoneUsageDescription: "Screenme records your voice with screen recordings when you turn the microphone on."
         NSSpeechRecognitionUsageDescription: "Screenme transcribes what you say in a recording, on this Mac, when you make a Report for AI."
         NSCameraUsageDescription: "Screenme shows your camera in a bubble on screen recordings when you turn the camera on."
+        NSAppleEventsUsageDescription: "Screenme reads the title and address of the page in your browser, for Copy for AI and for recordings you send to an agent."
         CFBundleURLTypes:
           - CFBundleURLName: dev.mariomiletta.Screenme
             CFBundleURLSchemes: [screenme]

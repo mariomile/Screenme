@@ -41,12 +41,9 @@ enum ActionLink {
 }
 
 extension ShortcutAction {
-    /// The action's name in `screenme://` links: `captureArea` is `capture-area`.
+    /// The action's name in `screenme://` links: `captureArea` is `capture-area`, `annotateForAI` is `annotate-for-ai`.
     var urlName: String {
-        rawValue.reduce(into: "") { name, character in
-            if character.isUppercase { name += "-" }
-            name += character.lowercased()
-        }
+        rawValue.replacing(/[A-Z]+/) { "-" + $0.output }.lowercased()
     }
 }
 

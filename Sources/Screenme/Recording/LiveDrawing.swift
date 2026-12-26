@@ -9,11 +9,33 @@ extension Pref {
 }
 
 /// Each live drawing tool is an editor annotation kind, drawn by `EditorRenderer`, so live drawings look like
-/// annotations. A pin is the editor's numbered counter.
+/// annotations. A pin, on an element or not, is the editor's numbered counter.
 extension LiveDrawTool {
-    var kind: ToolKind { self == .pin ? .counter : ToolKind(rawValue: rawValue)! }
-    var title: String { self == .pin ? "Pin" : kind.traits.title }
-    var symbol: String { self == .pin ? "mappin" : kind.traits.symbol }
+    var kind: ToolKind {
+        switch self {
+        case .element, .pin: .counter
+        case .pen: .pen
+        case .arrow: .arrow
+        case .rectangle: .rectangle
+        case .highlighter: .highlighter
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .element: "Point at an Element"
+        case .pin: "Pin"
+        default: kind.traits.title
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .element: "cursorarrow.rays"
+        case .pin: "mappin"
+        default: kind.traits.symbol
+        }
+    }
 
     /// The title on its button, with the shortcut when it has one.
     var buttonTitle: String { self == .pin ? "Pin  ⇧-click" : title }
@@ -21,6 +43,7 @@ extension LiveDrawTool {
     /// What it is for, shown when the pointer rests on it.
     var help: String {
         switch self {
+        case .element: "Move over a button, a text or an area to see its name, and click to pin it. The report tells the agent exactly what you pointed at."
         case .pen: "Draw freehand on the screen."
         case .arrow: "Drag to point at something."
         case .rectangle: "Drag to frame an area."
@@ -47,7 +70,13 @@ final class LiveDrawing: ObservableObject {
     @Published var isOn = false
     /// The Annotate for AI shortcut is held: the pointer draws without a button pressed.
     var penIsDown = false
-    @Published var tool = Prefs[Pref.liveDrawTool] { didSet { Prefs[Pref.liveDrawTool] = tool } }
+    @Published var tool = Prefs[Pref.liveDrawTool] {
+        didSet {
+            Prefs[Pref.liveDrawTool] = tool
+            // Without it nothing on screen has a name; a click still drops a pin.
+            if tool == .element, !Permission.accessibility.isGranted { Permission.accessibility.request() }
+        }
+    }
     @Published var color = Prefs[Pref.liveDrawColor] { didSet { Prefs[Pref.liveDrawColor] = color } }
     /// Drawings stay until Clear. Off, each fades out a few seconds after it is finished.
     @Published var keep = Prefs[Pref.liveDrawKeep] { didSet { Prefs[Pref.liveDrawKeep] = keep } }
@@ -76,16 +105,24 @@ final class DrawingCanvas: NSView {
     private var currentTool = LiveDrawTool.pen
     /// Pins dropped in this take: the next one is `pins + 1`.
     private var pins = 0
-    private var keepWatch: AnyCancellable?
+    private var watches: Set<AnyCancellable> = []
+    /// The element tool: the element under the pointer, outlined, and the point still to look up.
+    private var hovered: ElementOutline?
+    private var pointToLookUp: CGPoint?
+    private var pointerIsInside = false
+    private var lookup: Task<Void, Never>?
 
     init(frame: CGRect, drawing: LiveDrawing) {
         self.drawing = drawing
         super.init(frame: frame)
         wantsLayer = true
         // Turning Keep off fades out what is on screen.
-        keepWatch = drawing.$keep.dropFirst().sink { [weak self] keep in
+        drawing.$keep.dropFirst().sink { [weak self] keep in
             if !keep { self?.fadeAll() }
-        }
+        }.store(in: &watches)
+        drawing.$tool.combineLatest(drawing.$isOn).sink { [weak self] tool, isOn in
+            if tool != .element || !isOn { self?.hover(nil) }
+        }.store(in: &watches)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -104,10 +141,51 @@ final class DrawingCanvas: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard drawing.isOn else { return }
         NSCursor.crosshair.set()
-        if drawing.penIsDown { extend(to: convert(event.locationInWindow, from: nil)) }
+        pointerIsInside = true
+        let point = convert(event.locationInWindow, from: nil)
+        if drawing.penIsDown { extend(to: point) } else if drawing.tool == .element { lookUp(point) }
     }
     override func mouseEntered(with event: NSEvent) { if drawing.isOn { NSCursor.crosshair.set() } }
-    override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseExited(with event: NSEvent) {
+        NSCursor.arrow.set()
+        pointerIsInside = false
+        pointToLookUp = nil
+        hover(nil)
+    }
+
+    // MARK: Elements
+
+    /// Outlines the element at `point` once its app has answered. One question at a time: while an app thinks, only the
+    /// pointer's last place waits.
+    private func lookUp(_ point: CGPoint) {
+        pointToLookUp = point
+        guard lookup == nil else { return }
+        lookup = Task { [weak self] in
+            while let self, let point = pointToLookUp {
+                pointToLookUp = nil
+                let element = await element(at: point)
+                if pointerIsInside, drawing.isOn, drawing.tool == .element { hover(element) }
+            }
+            self?.lookup = nil
+        }
+    }
+
+    /// The element of the app under the canvas at `point`, cut to the canvas.
+    private func element(at point: CGPoint) async -> RecordingEvent.Element? {
+        guard let window, Permission.accessibility.isGranted else { return nil }
+        let origin = window.convertPoint(toScreen: convert(CGPoint.zero, to: nil))
+        let global = CGPoint(x: origin.x + point.x, y: CaptureTarget.primaryHeight - origin.y + point.y)
+        guard let found = await Task.detached(operation: { await ScreenElement.below(global) }).value else { return nil }
+        let box = found.frame.offsetBy(dx: point.x - global.x, dy: point.y - global.y).intersection(bounds)
+        return box.isEmpty ? nil : RecordingEvent.Element(name: found.name, box: RecordingEvent.Box(box))
+    }
+
+    private func hover(_ element: RecordingEvent.Element?) {
+        guard hovered?.element != element else { return }
+        hovered?.removeFromSuperview()
+        hovered = element.map { ElementOutline(element: $0, in: bounds) }
+        if let hovered { addSubview(hovered) }
+    }
 
     // MARK: Drawing
 
@@ -128,7 +206,7 @@ final class DrawingCanvas: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         // With the pen down the pointer already draws, so a click is a pin.
-        if drawing.penIsDown || drawing.tool == .pin || event.modifierFlags.contains(.shift) { return dropPin(at: point) }
+        if drawing.penIsDown || drawing.tool.kind == .counter || event.modifierFlags.contains(.shift) { return dropPin(at: point) }
         currentTool = drawing.tool
         begin(at: point)
     }
@@ -177,7 +255,8 @@ final class DrawingCanvas: NSView {
         if !drawing.keep { fade(view, after: Self.fadeDelay) }
     }
 
-    /// A numbered red pin, which stays until the recording ends: neither fading nor Clear removes it.
+    /// A numbered red pin, which stays until the recording ends: neither fading nor Clear removes it. With the element
+    /// tool it belongs to the element under it, asked for again: the outline may still be of where the pointer was.
     private func dropPin(at point: CGPoint) {
         pins += 1
         var style = LiveDrawTool.pin.kind.traits.style
@@ -185,21 +264,34 @@ final class DrawingCanvas: NSView {
         let view = AnnotationView(frame: bounds, annotation: Annotation(kind: .counter, style: style, at: point), number: pins)
         addSubview(view)
         view.frame = view.annotation.bounds(unit: 1).insetBy(dx: -12, dy: -12).integral.intersection(bounds)
-        events?.addPin(pins, at: point)
+        let picksElement = drawing.tool == .element
+        events?.addPin(pins, at: point) { [weak self, weak view] in
+            guard picksElement, let element = await self?.element(at: point) else { return nil }
+            if let self, let view, view.superview === self { outline(element, under: view) }
+            return element
+        }
+    }
+
+    /// Leaves the outline of a pinned element on the canvas, to go the way of a drawing.
+    private func outline(_ element: RecordingEvent.Element, under pin: NSView) {
+        if hovered?.element == element { hover(nil) }
+        let outline = ElementOutline(element: element, in: bounds)
+        addSubview(outline, positioned: .below, relativeTo: pin)
+        if !drawing.keep { fade(outline, after: Self.fadeDelay) }
     }
 
     /// Fades every finished drawing out, after the usual delay. Keep was turned off.
     private func fadeAll() {
-        for case let view as AnnotationView in subviews where view !== current && !view.isPin { fade(view, after: Self.fadeDelay) }
+        for case let view as MarkView in subviews where view !== current && view !== hovered && !view.isPin { fade(view, after: Self.fadeDelay) }
     }
 
     /// Removes the drawings, and the pins too with `pins` (a restart, which starts the numbers again).
     func clear(pins: Bool = false) {
-        for case let view as AnnotationView in subviews where view !== current && (pins || !view.isPin) { view.removeFromSuperview() }
+        for case let view as MarkView in subviews where view !== current && view !== hovered && (pins || !view.isPin) { view.removeFromSuperview() }
         if pins { self.pins = 0 }
     }
 
-    private func fade(_ view: AnnotationView, after delay: TimeInterval) {
+    private func fade(_ view: MarkView, after delay: TimeInterval) {
         Task { [weak self, weak view] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, let view, view.superview === self, !self.drawing.keep, !view.isPin else { return }
@@ -213,13 +305,20 @@ final class DrawingCanvas: NSView {
     }
 }
 
-/// One drawing, painted by the editor's renderer in points.
+/// Something put on the canvas. It never takes the mouse.
 @MainActor
-private final class AnnotationView: NSView {
+private class MarkView: NSView {
+    var isPin: Bool { false }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// One drawing, painted by the editor's renderer in points.
+private final class AnnotationView: MarkView {
     var annotation: Annotation { didSet { needsDisplay = true } }
     /// The number a pin shows; nil for a drawing.
     let number: Int?
-    var isPin: Bool { number != nil }
+    override var isPin: Bool { number != nil }
 
     init(frame: CGRect, annotation: Annotation, number: Int? = nil) {
         self.annotation = annotation
@@ -230,14 +329,55 @@ private final class AnnotationView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         // The annotation is in canvas coordinates.
         ctx.translateBy(x: -frame.minX, y: -frame.minY)
         EditorRenderer.draw(annotation, number: number ?? 1, unit: 1, ctx: ctx, baseScale: window?.backingScaleFactor ?? 2)
+    }
+}
+
+/// The outline of an element with its name on a label, above it or, at the top of the screen, inside it.
+private final class ElementOutline: MarkView {
+    let element: RecordingEvent.Element
+    private let box: CGRect
+    private let label: CGRect
+    private let text: NSAttributedString
+
+    init(element: RecordingEvent.Element, in bounds: CGRect) {
+        self.element = element
+        let area = element.box.rect
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        text = NSAttributedString(string: element.name ?? "", attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: style,
+        ])
+        let size = text.size()
+        var label = CGRect.null
+        if text.length > 0 {
+            label = CGRect(x: area.minX, y: area.minY - 26, width: min(size.width.rounded(.up) + 16, 360), height: 22)
+            if label.minY < bounds.minY { label.origin.y = area.minY + 4 }
+            label.origin.x = max(min(label.minX, bounds.maxX - label.width), bounds.minX)
+        }
+        let frame = area.insetBy(dx: -3, dy: -3).union(label).integral
+        box = area.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        self.label = label.isNull ? label : label.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let red = LiveDrawColor.red.rgba.nsColor
+        let outline = NSBezierPath(roundedRect: box.insetBy(dx: -1, dy: -1), xRadius: 4, yRadius: 4)
+        outline.lineWidth = 2.5
+        red.setStroke()
+        outline.stroke()
+        guard !label.isNull else { return }
+        red.setFill()
+        NSBezierPath(roundedRect: label, xRadius: 6, yRadius: 6).fill()
+        text.draw(in: label.insetBy(dx: 8, dy: 3))
     }
 }
 

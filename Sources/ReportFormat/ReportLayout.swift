@@ -31,6 +31,8 @@ enum ReportLayout {
     static let folderPrefix = "Report "
     static let video = "recording.mp4"
     static let summary = "summary.md"
+    /// The tasks sent to an agent, as the user left them. Only in the report of a recording sent from its review.
+    static let prompt = "prompt.md"
     static let manifest = "report.json"
     static let contactSheet = "contact-sheet.png"
     static let fullContactSheet = "contact-sheet-full.png"

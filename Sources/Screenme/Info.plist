@@ -35,6 +35,8 @@
 	<string>26.4</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Screenme reads the title and address of the page in your browser, for Copy for AI and for recordings you send to an agent.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Screenme shows your camera in a bubble on screen recordings when you turn the camera on.</string>
 	<key>NSHumanReadableCopyright</key>

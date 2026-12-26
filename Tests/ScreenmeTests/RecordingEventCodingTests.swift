@@ -20,7 +20,10 @@ final class RecordingEventCodingTests: XCTestCase {
          "box": {"x": 10, "y": 20, "width": 80, "height": 30}},
         {"time": 9.5, "kind": "drawing", "tool": "rectangle", "color": "blue",
          "box": {"x": 100, "y": 120, "width": 40, "height": 20}},
-        {"time": 10, "kind": "pin", "number": 2, "x": 300, "y": 200}
+        {"time": 10, "kind": "pin", "number": 2, "x": 300, "y": 200},
+        {"time": 11, "kind": "pin", "number": 3, "x": 30, "y": 20, "element": "button \"Pay\"",
+         "box": {"x": 10, "y": 10, "width": 80, "height": 30}},
+        {"time": 12, "kind": "page", "title": "Checkout", "url": "http://localhost:3000/checkout"}
       ],
       "windows": [{"time": 0, "windows": [{"app": "Safari", "title": "Checkout", "x": 0, "y": 0, "width": 800, "height": 600}]}]
     }
@@ -40,6 +43,10 @@ final class RecordingEventCodingTests: XCTestCase {
             RecordingEvent(time: 9.5, action: .drawing(.rectangle, .blue, box: RecordingEvent.Box(x: 100, y: 120, width: 40, height: 20),
                                                        tip: nil)),
             RecordingEvent(time: 10, action: .pin(2, at: CGPoint(x: 300, y: 200))),
+            RecordingEvent(time: 11, action: .pin(3, at: CGPoint(x: 30, y: 20),
+                                                  element: RecordingEvent.Element(name: "button \"Pay\"",
+                                                                                  box: RecordingEvent.Box(x: 10, y: 10, width: 80, height: 30)))),
+            RecordingEvent(time: 12, action: .page(title: "Checkout", url: "http://localhost:3000/checkout")),
         ], windows: [WindowSnapshot(time: 0, windows: [WindowSnapshot.Window(app: "Safari", title: "Checkout", x: 0, y: 0,
                                                                               width: 800, height: 600)])])
     }

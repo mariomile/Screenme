@@ -68,6 +68,32 @@ enum Narration: Equatable {
         if case .spoken(let transcript) = self { return transcript }
         return Transcript()
     }
+
+    /// With what Hide sensitive info when sharing finds in it masked.
+    func hidingSensitive() -> Narration {
+        guard case .spoken(var transcript) = self else { return self }
+        for index in transcript.segments.indices { transcript.segments[index].text = SensitiveInfo.mask(transcript.segments[index].text).text }
+        transcript.words = Self.masked(transcript.words)
+        return .spoken(transcript)
+    }
+
+    /// A number is often said over several words: what is found in the whole text takes the place of all of its words.
+    private static func masked(_ words: [TranscriptSegment]) -> [TranscriptSegment] {
+        var text = ""
+        let ranges = words.map { word in
+            if !text.isEmpty { text += " " }
+            let start = text.utf16.count
+            text += word.text
+            return start..<text.utf16.count
+        }
+        var masked = words
+        for match in SensitiveInfo.matches(in: text).reversed() {
+            let found = match.range.lowerBound.utf16Offset(in: text)..<match.range.upperBound.utf16Offset(in: text)
+            guard let first = ranges.firstIndex(where: { $0.overlaps(found) }), let last = ranges.lastIndex(where: { $0.overlaps(found) }) else { continue }
+            masked.replaceSubrange(first...last, with: [TranscriptSegment(start: words[first].start, end: words[last].end, text: "[redacted]")])
+        }
+        return masked
+    }
 }
 
 /// A report for an AI agent made from a recording: a folder with the contact sheet, the keyframes, the video,
@@ -147,8 +173,10 @@ struct AIReport {
                 marks += 1
                 described.mark = marks
                 described.text = drawingText(tool, color, box: box, tip: tip, area: area) + " (mark \(marks))"
-            case .pin(let number, let point):
-                described.text = "Dropped pin \(number) \(placeName(of: point, in: area)) (\(coordinates(point)))"
+            case .page(let title, let url):
+                described.text = "Opened " + (title.isEmpty ? "" : "\"\(title)\", ") + url
+            case .pin(let number, let point, let element):
+                described.text = "Dropped pin \(number) " + (element?.name.map { "on \($0) " } ?? "") + "\(placeName(of: point, in: area)) (\(coordinates(point)))"
             }
             return described
         }
@@ -174,7 +202,7 @@ struct AIReport {
         case .arrow: return "Drew a \(color.rawValue) arrow \(place), pointing at \(coordinates(tip ?? CGPoint(x: box.rect.maxX, y: box.rect.midY)))"
         case .rectangle: return "Drew a \(color.rawValue) rectangle \(place) (\(size))"
         case .highlighter: return "Highlighted in \(color.rawValue) \(place) (\(size))"
-        case .pen, .pin: return "Drew in \(color.rawValue) \(place) (\(size))"
+        case .pen, .pin, .element: return "Drew in \(color.rawValue) \(place) (\(size))"
         }
     }
 
@@ -205,7 +233,7 @@ struct AIReport {
     func caption(_ index: Int) -> String {
         let keyframe = keyframes[index]
         let pins = keyframe.events.compactMap { event -> String? in
-            guard case .pin(let number, _) = events[event].recorded.action else { return nil }
+            guard case .pin(let number, _, _) = events[event].recorded.action else { return nil }
             return "pin \(number)"
         }
         let prefix = pins.isEmpty ? "" : pins.joined(separator: ", ") + " \u{00B7} "

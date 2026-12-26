@@ -1,9 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// The tools for drawing on the screen while recording. A pin is a numbered red marker.
+/// The tools for drawing on the screen while recording. A pin is a numbered red marker; `element` pins the button,
+/// text or area under the pointer.
 enum LiveDrawTool: String, Codable, CaseIterable, Identifiable {
-    case pen, arrow, rectangle, highlighter, pin
+    case element, pen, arrow, rectangle, highlighter, pin
 
     var id: String { rawValue }
 }
@@ -29,10 +30,10 @@ enum ScrollDirection: String, Codable {
 ///
 /// In JSON (the events sidecar and `report.json`) an event is one flat object: `time`, `kind`, and the fields of its
 /// kind (`x`, `y`, `toX`, `toY`, `until`, `direction`, `button`, `element`, `keys`, `app`, `window`, `tool`, `color`,
-/// `box`, `number`), as it has always been written.
+/// `box`, `number`, `title`, `url`), as it has always been written.
 struct RecordingEvent: Equatable {
     enum Kind: String, Codable {
-        case click, drag, scroll, shortcut, app, drawing, pin
+        case click, drag, scroll, shortcut, app, drawing, pin, page
     }
 
     /// An area in points from the top-left corner of the recorded area.
@@ -43,6 +44,21 @@ struct RecordingEvent: Equatable {
         var height: Double
 
         var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+
+        init(x: Double, y: Double, width: Double, height: Double) {
+            (self.x, self.y, self.width, self.height) = (x, y, width, height)
+        }
+
+        /// Whole points, as events store them.
+        init(_ rect: CGRect) {
+            self.init(x: rect.minX.rounded(), y: rect.minY.rounded(), width: rect.width.rounded(), height: rect.height.rounded())
+        }
+    }
+
+    /// What a pin was put on: `button "Save"` when it has a name, and the area it covers.
+    struct Element: Equatable {
+        var name: String?
+        var box: Box
     }
 
     enum Action: Equatable {
@@ -58,8 +74,10 @@ struct RecordingEvent: Equatable {
         case app(String, window: String?)
         /// A finished drawing, the area it covers and, for an arrow, where it points.
         case drawing(LiveDrawTool, LiveDrawColor, box: Box, tip: CGPoint?)
-        /// A numbered pin.
-        case pin(Int, at: CGPoint)
+        /// A numbered pin, with the element it was put on when it was picked with the element tool.
+        case pin(Int, at: CGPoint, element: Element? = nil)
+        /// A page that came up in the browser. Only in a recording for an agent.
+        case page(title: String, url: String)
     }
 
     var time: Double
@@ -74,14 +92,15 @@ struct RecordingEvent: Equatable {
         case .app: .app
         case .drawing: .drawing
         case .pin: .pin
+        case .page: .page
         }
     }
 
     /// Where it happened: a click, the start of a drag, the pointer of a scroll, a pin. Nil for the rest.
     var point: CGPoint? {
         switch action {
-        case .click(let point, _, _), .drag(let point, _, _, _), .scroll(let point, _, _), .pin(_, let point): point
-        case .shortcut, .app, .drawing: nil
+        case .click(let point, _, _), .drag(let point, _, _, _), .scroll(let point, _, _), .pin(_, let point, _): point
+        case .shortcut, .app, .drawing, .page: nil
         }
     }
 
@@ -101,19 +120,22 @@ struct RecordingEvent: Equatable {
         RecordingEvent(time: time, action: .app(app, window: window))
     }
 
-    static func pin(_ number: Int, at point: CGPoint, time: Double) -> RecordingEvent {
-        RecordingEvent(time: time, action: .pin(number, at: point.rounded))
+    static func pin(_ number: Int, at point: CGPoint, element: Element? = nil, time: Double) -> RecordingEvent {
+        RecordingEvent(time: time, action: .pin(number, at: point.rounded, element: element))
+    }
+
+    static func page(_ title: String, url: String, time: Double) -> RecordingEvent {
+        RecordingEvent(time: time, action: .page(title: title, url: url))
     }
 
     static func drawing(_ tool: LiveDrawTool, color: LiveDrawColor, box: CGRect, tip: CGPoint?, time: Double) -> RecordingEvent {
-        let box = Box(x: box.minX.rounded(), y: box.minY.rounded(), width: box.width.rounded(), height: box.height.rounded())
-        return RecordingEvent(time: time, action: .drawing(tool, color, box: box, tip: tip?.rounded))
+        RecordingEvent(time: time, action: .drawing(tool, color, box: Box(box), tip: tip?.rounded))
     }
 }
 
 extension RecordingEvent: Codable {
     private enum Key: String, CodingKey {
-        case time, kind, x, y, toX, toY, until, direction, button, element, keys, app, window, tool, color, box, number
+        case time, kind, x, y, toX, toY, until, direction, button, element, keys, app, window, tool, color, box, number, title, url
     }
 
     init(from decoder: Decoder) throws {
@@ -139,7 +161,10 @@ extension RecordingEvent: Codable {
             action = .drawing(try c.decode(LiveDrawTool.self, forKey: .tool), try c.decode(LiveDrawColor.self, forKey: .color),
                               box: try c.decode(Box.self, forKey: .box), tip: try c.contains(.x) ? point() : nil)
         case .pin:
-            action = .pin(try c.decode(Int.self, forKey: .number), at: try point())
+            let element = try c.decodeIfPresent(Box.self, forKey: .box).map { Element(name: try c.decodeIfPresent(String.self, forKey: .element), box: $0) }
+            action = .pin(try c.decode(Int.self, forKey: .number), at: try point(), element: element)
+        case .page:
+            action = .page(title: try c.decode(String.self, forKey: .title), url: try c.decode(String.self, forKey: .url))
         }
     }
 
@@ -176,9 +201,14 @@ extension RecordingEvent: Codable {
             try c.encode(color, forKey: .color)
             try c.encode(box, forKey: .box)
             if let tip { try encode(tip) }
-        case .pin(let number, let point):
+        case .pin(let number, let point, let element):
             try c.encode(number, forKey: .number)
             try encode(point)
+            try c.encodeIfPresent(element?.name, forKey: .element)
+            try c.encodeIfPresent(element?.box, forKey: .box)
+        case .page(let title, let url):
+            try c.encode(title, forKey: .title)
+            try c.encode(url, forKey: .url)
         }
     }
 }

@@ -99,6 +99,21 @@ enum BrowserPage {
     private static let chromium: Set<String> = ["com.google.Chrome", "com.google.Chrome.canary", "com.brave.Browser",
                                                 "com.microsoft.edgemac", "company.thebrowser.Browser", "com.vivaldi.Vivaldi"]
 
+    static func isBrowser(_ bundleID: String) -> Bool { safari.contains(bundleID) || chromium.contains(bundleID) }
+    static func isChromium(_ bundleID: String) -> Bool { chromium.contains(bundleID) }
+
+    /// Whether Screenme may read the pages of a running browser. `asking`: shows macOS's question when it was never
+    /// answered, and waits for the answer.
+    static func isAllowed(in bundleID: String, asking: Bool = false) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let target = NSAppleEventDescriptor(bundleIdentifier: bundleID)
+                let status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, asking)
+                continuation.resume(returning: status == noErr)
+            }
+        }
+    }
+
     static func current(in bundleID: String) async -> Page? {
         let script: String
         if safari.contains(bundleID) {

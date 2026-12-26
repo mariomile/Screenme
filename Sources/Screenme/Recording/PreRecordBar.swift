@@ -3,18 +3,28 @@ import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
 
+/// What happens to a recording for an agent when it stops.
+enum AgentDelivery {
+    /// Annotate for AI: its report is copied and nothing opens.
+    case copy
+    /// Record for Agent: its tasks open for review, to send from there.
+    case review
+}
+
 /// What a recording starts with. Whoever holds it owns the camera preview and the bar, both on screen.
 @MainActor
 struct RecordingSetup {
     let target: CaptureTarget
     let settings: RecordingSettings
+    /// Nil for an ordinary recording.
+    var agent: AgentDelivery?
     var webcam: WebcamBubble?
     /// The bar the user pressed Record in; nil when the recording starts without asking.
     var bar: RecordingBar?
 
     /// Annotate for AI: its own settings, no questions.
     static func annotating(_ target: CaptureTarget) -> RecordingSetup {
-        RecordingSetup(target: target, settings: PreRecordUI.sanitized(.annotating))
+        RecordingSetup(target: target, settings: PreRecordUI.sanitized(RecordingSettings.saved.forAgent), agent: .copy)
     }
 
     /// What the bar would record with if the user pressed Record at once, for a recording started by a link:
@@ -134,6 +144,7 @@ final class PreRecordUI: ObservableObject {
 
         let bar = RecordingBar(PreRecordBar(model: self,
                                             record: { [weak self] in self?.record() },
+                                            recordForAgent: { [weak self] in self?.recordForAgent() },
                                             pick: { [weak self] in self?.finish(.pick($0)) },
                                             cancel: { [weak self] in self?.finish(.cancel) }),
                                near: frame, on: screen, takesKeyboard: true)
@@ -201,6 +212,22 @@ final class PreRecordUI: ObservableObject {
         finish(.record(RecordingSetup(target: target, settings: settings, webcam: webcam, bar: bar)))
     }
 
+    /// Records what the bar shows for an agent, without the camera. Without the microphone the tasks have no words.
+    private func recordForAgent() {
+        Task {
+            _ = await Permission.microphone.ensure()
+            // The bar is in front now: the app that was is the one with the first window under it.
+            if let window = OnScreenWindow.others().first, let browser = NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier,
+               BrowserPage.isBrowser(browser) {
+                _ = await BrowserPage.isAllowed(in: browser, asking: true)
+            }
+            guard continuation != nil else { return }
+            webcam?.close()
+            webcam = nil
+            finish(.record(RecordingSetup(target: target, settings: Self.sanitized(settings.forAgent), agent: .review, bar: bar)))
+        }
+    }
+
     private func finish(_ outcome: Outcome) {
         guard let continuation else { return }
         self.continuation = nil
@@ -252,6 +279,7 @@ final class PreRecordUI: ObservableObject {
 private struct PreRecordBar: View {
     @ObservedObject var model: PreRecordUI
     let record: () -> Void
+    let recordForAgent: () -> Void
     let pick: (PreRecordUI.Source) -> Void
     let cancel: () -> Void
 
@@ -289,6 +317,7 @@ private struct PreRecordBar: View {
             }
             optionsMenu
             BarDivider()
+            RecordForAgentButton(action: recordForAgent)
             RecordButton(action: record)
         }
         .padding(Space.m)
@@ -401,6 +430,26 @@ private struct BarSwitch<Value: Hashable>: View {
         .padding(2)
         .background(Capsule().fill(Palette.fill))
         .animation(.hover, value: selection)
+    }
+}
+
+private struct RecordForAgentButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label("For Agent", systemImage: "sparkles")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.label)
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(Capsule().fill(hovering ? Palette.selectedFill : Palette.fill))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("Record for Agent")
+        .help(title: "Record for Agent", "Say what you want changed while you point at it. When you stop, it becomes a list of tasks to check and send to Claude Code, Codex or Cursor.")
     }
 }
 
