@@ -143,7 +143,7 @@ enum Keyframes {
                 candidates.append((Keyframe(time: clamp(until + 0.3), moment: event.time, reason: .scroll), 1, false))
             case .app:
                 candidates.append((Keyframe(time: clamp(event.time + 0.3), moment: event.time, reason: .app), 2, false))
-            case .shortcut:
+            case .shortcut, .page:
                 break
             }
         }

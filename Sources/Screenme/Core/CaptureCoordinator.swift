@@ -25,7 +25,7 @@ final class CaptureCoordinator {
     /// from the All-in-One bar with its Repeat toggle on.
     func perform(_ action: ShortcutAction, target: ActionLink.Target? = nil, repeating: Bool = false) {
         if action == .recordScreen && RecordingController.shared.isRecording
-            || action == .annotateForAI && RecordingController.shared.isAnnotating {
+            || action == .annotateForAI && RecordingController.shared.agentDelivery != nil {
             Task { await stopRecording() }
             return
         }
@@ -159,7 +159,7 @@ final class CaptureCoordinator {
             // Asked the first time; without it the report says there is no narration.
             _ = await Permission.microphone.ensure()
             try await RecordingController.shared.start(resolved, annotating: true)
-            guard RecordingController.shared.isAnnotating else { return nil }
+            guard RecordingController.shared.agentDelivery != nil else { return nil }
             // Held since the press that started it: that is already a drawing.
             if annotateGesture.isHeld { RecordingController.shared.setPen(true) }
             if let keys = ShortcutStore.combo(for: .annotateForAI)?.display {
@@ -244,7 +244,7 @@ final class CaptureCoordinator {
     private var annotateGesture = AnnotateGesture()
 
     func annotateKeyPressed() {
-        annotate(annotateGesture.press(at: ProcessInfo.processInfo.systemUptime, recording: RecordingController.shared.isAnnotating))
+        annotate(annotateGesture.press(at: ProcessInfo.processInfo.systemUptime, recording: RecordingController.shared.agentDelivery != nil))
     }
 
     func annotateKeyReleased() {
@@ -264,19 +264,27 @@ final class CaptureCoordinator {
     /// Stops the recording and delivers it. Busy until then, so a new capture cannot start
     /// while a recording is still turning into a GIF. `reportForAI`: also make a Report for AI, after the busy window.
     /// `quietly`: only added to History, without the after-recording actions, as for an agent's recording.
-    /// An Annotate for AI recording always becomes its report, copied and nothing else opened.
+    /// A recording for an agent always becomes its report: copied, or opened as tasks to review (`AgentDelivery`).
     @discardableResult
     func stopRecording(reportForAI: Bool = Prefs[Pref.afterRecordingAIReport], quietly: Bool = false) async -> CaptureItem? {
         guard !busy else { return nil }
         busy = true
         defer { busy = false }
-        let annotating = RecordingController.shared.isAnnotating && !quietly
+        let delivery = quietly ? nil : RecordingController.shared.agentDelivery
         guard let item = await RecordingController.shared.stop() else { return nil }
         // The file is complete: nothing is left to wait for or to fail.
         record(item)
-        if annotating {
+        switch delivery {
+        case .copy:
             Task { if await AIReporter.make(item, reveal: false) { CaptureAction.reportForAI.confirm() } }
             return item
+        case .review:
+            Task {
+                do { AgentPromptWindow.show(try await AIReporter.create(item)) } catch { report(error) }
+            }
+            return item
+        case nil:
+            break
         }
         if !quietly { try? await afterCapture(item, .plan(for: item.kind), file: Task { item.url }) }
         // Outside the busy window: transcribing can take a while, and a new capture need not wait for it.

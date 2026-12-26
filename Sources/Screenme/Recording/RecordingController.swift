@@ -33,11 +33,11 @@ final class RecordingController {
         }
     }
 
-    /// True during an Annotate for AI recording, whose stop makes the report.
-    var isAnnotating: Bool {
+    /// What the stop of the current recording does with it, when it is one for an agent.
+    var agentDelivery: AgentDelivery? {
         switch phase {
-        case .running(let session), .transitioning(let session): session.annotating
-        case .idle, .preparing: false
+        case .running(let session), .transitioning(let session): session.agent
+        case .idle, .preparing: nil
         }
     }
 
@@ -55,7 +55,7 @@ final class RecordingController {
 
     /// Only `CaptureCoordinator` calls this, inside its busy window, so there is never a second start.
     /// `usingSavedSettings` (a `screenme://` link) skips the pre-record bar and records with the saved settings.
-    /// `annotating` (Annotate for AI) skips it too, with `RecordingSettings.annotating`.
+    /// `annotating` (Annotate for AI) skips it too, with `RecordingSettings.forAgent`.
     func start(_ target: CaptureTarget, usingSavedSettings: Bool = false, annotating: Bool = false) async throws {
         guard case .idle = phase else { return }
         phase = .preparing
@@ -79,7 +79,7 @@ final class RecordingController {
             guard let asked = await RecordingSetup.ask(target) else { return }
             setup = asked
         }
-        let preparing = Session(setup, annotating: annotating)
+        let preparing = Session(setup)
         session = preparing
 
         await preparing.hideDesktopIcons()
@@ -164,6 +164,10 @@ final class RecordingController {
         guard let session = running else { return }
         session.setDrawing(!session.drawing.isOn)
     }
+
+    fileprivate func togglePencil() { running?.togglePencil() }
+
+    fileprivate func togglePointing() { running?.togglePointing() }
 
     /// The Annotate for AI shortcut went down (`on`) or up. `keep` false throws the drawing away.
     func setPen(_ on: Bool, keep: Bool = true) {
@@ -250,7 +254,7 @@ enum StopRender: Equatable {
 private final class Session {
     let target: CaptureTarget
     let settings: RecordingSettings
-    let annotating: Bool
+    let agent: AgentDelivery?
     let clock = RecordingClock()
     let drawing = LiveDrawing()
     private var webcam: WebcamBubble?
@@ -269,13 +273,16 @@ private final class Session {
     /// when it moves and keeps its shadow setting, until the overlay is needed: from the first Draw on.
     private var filmsEffects = false
     private var penTurnedDrawingOn = false
+    /// What was pointed at, in small pictures on the bar. Only in a recording for an agent.
+    private let pointed: PointedShots?
 
-    init(_ setup: RecordingSetup, annotating: Bool) {
+    init(_ setup: RecordingSetup) {
         target = setup.target
         settings = setup.settings
         webcam = setup.webcam
         bar = setup.bar
-        self.annotating = annotating
+        agent = setup.agent
+        pointed = setup.agent.map { _ in PointedShots() }
     }
 
     /// The pixel size of the recording.
@@ -314,7 +321,11 @@ private final class Session {
         recorder = try await makeRecorder(CaptureSetup.make(for: target, settings: settings, overlays: overlays))
         effects?.start()
         let events = RecordingEventRecorder(area: frame, recordsWindows: !isWindow, cursorless: settings.rendersCursorLater,
+                                            forAgent: agent != nil,
                                             time: Self.clock(of: recorder))
+        if let pointed {
+            events.onPoint = { [target] in pointed.add($0, of: target, showing: overlay.panel) }
+        }
         events.start()
         self.events = events
         effects?.record(to: events)
@@ -327,10 +338,11 @@ private final class Session {
         // The clock exists since the pre-record bar closed; the recording starts now.
         clock.reset()
         let controller = RecordingController.shared
-        let controls = RecordingControls(clock: clock, drawing: drawing,
+        let controls = RecordingControls(clock: clock, drawing: drawing, pointed: pointed,
                                          togglePause: { controller.togglePause() },
                                          stop: { Task { await CaptureCoordinator.shared.stopRecording() } },
-                                         toggleDraw: { controller.toggleDrawing() },
+                                         toggleDraw: { controller.togglePencil() },
+                                         togglePointing: { controller.togglePointing() },
                                          restart: { Task { await controller.restart() } },
                                          discard: { controller.confirmDiscard() })
         if let bar {
@@ -351,9 +363,27 @@ private final class Session {
         { [weak recorder] in recorder?.videoTime() }
     }
 
-    /// Draw mode: the overlay takes the mouse, the palette shows, and Esc leaves it.
+    /// The pencil on the bar: draws, or stops drawing. Beside the element tool's own button it goes over to the pen.
+    func togglePencil() {
+        if pointed != nil, drawing.tool == .element {
+            drawing.tool = .pen
+            setDrawing(true)
+        } else {
+            setDrawing(!drawing.isOn)
+        }
+    }
+
+    /// The element tool on the bar.
+    func togglePointing() {
+        if drawing.isOn, drawing.tool == .element { return setDrawing(false) }
+        drawing.tool = .element
+        setDrawing(true)
+    }
+
+    /// Draw mode: the overlay takes the mouse, the palette shows, and Esc leaves it. Not while paused:
+    /// what is drawn then would be in the video without a moment in the report.
     func setDrawing(_ on: Bool) {
-        guard drawing.isOn != on else { return }
+        guard drawing.isOn != on, !on || !clock.isPaused else { return }
         drawing.isOn = on
         effects?.setDrawing(on)
         if on && !filmsEffects { Task { await filmEffects() } }
@@ -375,7 +405,7 @@ private final class Session {
     /// The pen draws wherever the pointer goes, without a button, until it is lifted. Draw mode is on meanwhile,
     /// without its palette; when the user had it on already, it stays on.
     func setPen(_ on: Bool, keep: Bool) {
-        guard let effects, drawing.penIsDown != on else { return }
+        guard let effects, drawing.penIsDown != on, !on || !clock.isPaused else { return }
         if on {
             penTurnedDrawingOn = !drawing.isOn
             drawing.isOn = true
@@ -421,6 +451,8 @@ private final class Session {
     func setPaused(_ paused: Bool) {
         guard let recorder, clock.isPaused != paused else { return }
         if paused {
+            setPen(false, keep: true)
+            setDrawing(false)
             recorder.pause()
             clock.pause()
         } else {
@@ -440,6 +472,7 @@ private final class Session {
         outline?.setPaused(false)
         events?.restart(time: Self.clock(of: recorder))
         effects?.restart()
+        pointed?.clear()
     }
 
     /// Releases everything, newest first. The controls go at once; the filmed overlays stay until the recorder

@@ -53,10 +53,10 @@ struct RecordingSettings {
             hideNotifications: Prefs[Pref.recordingHideNotifications])
     }
 
-    /// For Annotate for AI: the saved picture settings, always a video with the microphone, and nothing that delays
-    /// the start or the report.
-    static var annotating: RecordingSettings {
-        var settings = saved
+    /// These settings for a recording an agent will read: the same picture, always a video with the microphone, and
+    /// nothing that delays the start or the report.
+    var forAgent: RecordingSettings {
+        var settings = self
         settings.format = .video
         settings.microphone = true
         settings.systemAudio = false

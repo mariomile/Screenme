@@ -377,11 +377,11 @@ final class AIReportTests: XCTestCase {
     }
 
     func testElementNames() {
-        XCTAssertEqual(RecordingEventRecorder.describe(role: "button", name: "Save"), "button \"Save\"")
-        XCTAssertEqual(RecordingEventRecorder.describe(role: "AXButton", name: " "), "button")
-        XCTAssertEqual(RecordingEventRecorder.describe(role: nil, name: "Line\nbreak"), "\"Line break\"")
-        XCTAssertNil(RecordingEventRecorder.describe(role: nil, name: nil))
-        let long = RecordingEventRecorder.describe(role: "text", name: String(repeating: "x", count: 100))
+        XCTAssertEqual(ScreenElement.describe(role: "button", name: "Save"), "button \"Save\"")
+        XCTAssertEqual(ScreenElement.describe(role: "AXButton", name: " "), "button")
+        XCTAssertEqual(ScreenElement.describe(role: nil, name: "Line\nbreak"), "\"Line break\"")
+        XCTAssertNil(ScreenElement.describe(role: nil, name: nil))
+        let long = ScreenElement.describe(role: "text", name: String(repeating: "x", count: 100))
         XCTAssertEqual(long, "text \"" + String(repeating: "x", count: 80) + "…\"")
     }
 

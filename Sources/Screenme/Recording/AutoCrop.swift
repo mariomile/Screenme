@@ -55,7 +55,10 @@ enum AutoCrop {
             switch event.action {
             case .drawing(_, _, let box, _):
                 found += [CGPoint(x: box.rect.minX, y: box.rect.minY), CGPoint(x: box.rect.maxX, y: box.rect.maxY)].map { Activity(point: $0, weight: 5) }
-            case .pin(_, let point):
+            case .pin(_, _, let element?):
+                found += [CGPoint(x: element.box.rect.minX, y: element.box.rect.minY), CGPoint(x: element.box.rect.maxX, y: element.box.rect.maxY)]
+                    .map { Activity(point: $0, weight: 5) }
+            case .pin(_, let point, nil):
                 found.append(Activity(point: point, weight: 5))
             case .click(let point, _, _):
                 found.append(Activity(point: point, weight: 4))
@@ -63,7 +66,7 @@ enum AutoCrop {
                 found += [Activity(point: start, weight: 4), Activity(point: end, weight: 4)]
             case .scroll(let point, _, _):
                 found.append(Activity(point: point, weight: 3))
-            case .shortcut, .app:
+            case .shortcut, .app, .page:
                 break
             }
         }

@@ -40,6 +40,14 @@ enum SensitiveInfo {
         return (masked, found.count)
     }
 
+    /// An address without its query and fragment, where sign-in codes and accounts travel encoded, and with the rest masked.
+    static func mask(address: String) -> String {
+        guard var parts = URLComponents(string: address) else { return mask(address).text }
+        (parts.query, parts.fragment, parts.user, parts.password) = (nil, nil, nil, nil)
+        let shown = parts.string ?? address
+        return mask(shown.removingPercentEncoding ?? shown).text
+    }
+
     // MARK: Patterns
 
     private static let email = regex(#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, caseInsensitive: true)

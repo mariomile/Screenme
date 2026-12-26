@@ -9,6 +9,12 @@ enum Capturer {
                                                             retina: Prefs[Pref.retinaResolution])
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
+
+    /// What `target` shows now at one pixel per point, with `overlay`, one of Screenme's windows, in the picture.
+    static func still(of target: CaptureTarget, including overlay: NSWindow) async throws -> CGImage {
+        let (filter, config) = try await target.streamSetup(retina: false, including: [CGWindowID(overlay.windowNumber)])
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
 }
 
 enum Storage {

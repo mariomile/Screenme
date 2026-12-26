@@ -327,10 +327,12 @@ struct GlassActionCapsule: View {
 extension View {
     /// The surface of floating HUDs and toasts: Liquid Glass tinted with `panel`,
     /// so labels and fills stay readable over content of the opposite brightness,
-    /// with a hairline so it keeps its edge over content of the same one.
+    /// with a hairline so it keeps its edge over content of the same one. The fill under the glass keeps it that way
+    /// in a window that is not active, where macOS drops most of the tint.
     func glassHUD(radius: CGFloat = Radius.hud) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return glassEffect(.regular.tint(Palette.panel.opacity(0.7)), in: shape)
+            .background(Palette.panel.opacity(0.75), in: shape)
             .overlay { shape.strokeBorder(Color.ink.opacity(0.10), lineWidth: 0.5).allowsHitTesting(false) }
     }
 }
