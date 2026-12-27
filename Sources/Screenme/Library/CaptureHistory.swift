@@ -80,8 +80,8 @@ final class CaptureHistory: ObservableObject {
     }
 
     /// Drops entries older than `Pref.historyDays` (0 keeps everything) and entries whose file is gone.
-    /// An expired capture in Screenme's own captures folder goes to the Trash with its sidecars;
-    /// a file anywhere else (the user's save folder) stays where it is.
+    /// An expired capture in Screenme's own captures folder goes to the Trash with its sidecars, and so do the sidecars
+    /// of one that was deleted in Finder; a file anywhere else (the user's save folder) stays where it is.
     func prune(now: Date = Date()) {
         let days = Prefs[Pref.historyDays]
         let cutoff = days > 0 ? Calendar.current.date(byAdding: .day, value: -days, to: now) : nil
@@ -91,7 +91,11 @@ final class CaptureHistory: ObservableObject {
                 if isOwnCapture(item.url) { Sidecar.trash(with: item.url, moveToTrash: moveToTrash) }
                 continue
             }
-            if FileManager.default.fileExists(atPath: item.url.path) { kept.append(item) }
+            if FileManager.default.fileExists(atPath: item.url.path) {
+                kept.append(item)
+            } else if isOwnCapture(item.url) {
+                Sidecar.trash(with: item.url, moveToTrash: moveToTrash)
+            }
         }
         guard kept.count != items.count else { return }
         items = kept

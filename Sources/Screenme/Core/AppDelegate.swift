@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if UserDefaults.standard.string(forKey: "ScreenmeDefaultsSuite") == nil { AgentServer.shared.start() }
 
         CaptureHistory.shared.prune()
+        Task { await coordinator.recoverRecordings() }
         // Looks at what came since last time, once launch has settled.
         Task {
             try? await Task.sleep(for: .seconds(8))

@@ -34,7 +34,8 @@ enum Storage {
         let prefix = Prefs[Pref.fileNamePrefix].isEmpty ? "Screenme" : Prefs[Pref.fileNamePrefix]
         var url = directory.appendingPathComponent("\(prefix) \(formatter.string(from: Date())).\(ext)")
         var n = 2
-        while FileManager.default.fileExists(atPath: url.path) {
+        // A recording has its name as soon as it starts, and its file when it stops.
+        while [url, Sidecar.tracks.url(for: url)].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
             url = directory.appendingPathComponent("\(prefix) \(formatter.string(from: Date())) \(n).\(ext)")
             n += 1
         }

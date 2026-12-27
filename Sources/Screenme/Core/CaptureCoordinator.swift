@@ -295,6 +295,15 @@ final class CaptureCoordinator {
         return item
     }
 
+    /// Finishes the recordings that were running when Screenme went, and shows them like new ones.
+    func recoverRecordings() async {
+        for item in await RecordingFolder.recover(in: Storage.directory) {
+            record(item)
+            QuickAccess.shared.show(item, preview: nil, file: Task { item.url })
+            Toast.show("Recovered a recording", symbol: "arrow.counterclockwise", duration: 3)
+        }
+    }
+
     // MARK: Agents
 
     /// A screenshot an agent asked for over the agent socket. Unlike `perform`, it waits for the file and returns it,

@@ -103,16 +103,18 @@ final class RecordingController {
         let size = session.size
         // The app and window as the recording stops: the file is finished and maybe rendered after, while the user moves on.
         let context = CaptureContexts.context(of: session.target)
-        guard let url = await end(session, keep: true) else { return nil }
-        return await finalize(url, size: size, context: context, session: session)
+        guard let folder = await end(session, keep: true) else { return nil }
+        return await finalize(folder, size: size, context: context, session: session)
     }
 
-    /// What the stopped recording `video` becomes: a GIF for a GIF recording, the cursor drawn in for a Smooth cursor
+    /// What the stopped recording in `folder` becomes: a GIF for a GIF recording, the cursor drawn in for a Smooth cursor
     /// one (the raw file kept as its source), else the recording itself, also when that work fails (with the error
-    /// shown). The final file gets `context`, read when the recording stopped, and, for a video, the events, for Report for AI.
-    private func finalize(_ video: URL, size: CGSize, context: CaptureContext, session: Session) async -> CaptureItem {
-        var item = CaptureItem(url: video, kind: .video)
+    /// shown). Until the final file is there the folder keeps its video, so a quit meanwhile loses nothing. The final file
+    /// gets `context`, read when the recording stopped, and, for a video, the events, for Report for AI.
+    private func finalize(_ folder: RecordingFolder, size: CGSize, context: CaptureContext, session: Session) async -> CaptureItem? {
+        await folder.completeManifest()
         var events = session.recordedEvents
+        var rendered: CaptureItem?
         if let render = StopRender.choose(for: session.settings, defaults: VideoEditorDefaults.saved, hasEvents: events != nil) {
             let toast = Toast.progress(render.title)
             defer { toast.finish() }
@@ -120,19 +122,28 @@ final class RecordingController {
             do {
                 switch render {
                 case .gif(let spec):
-                    item = try await VideoOutput.render(video, source: VideoSource(size: size, events: events), edit: VideoEdit(),
-                                                        spec: spec, progress: progress)
-                    try? FileManager.default.removeItem(at: video)
+                    rendered = try await VideoOutput.render(folder.video, source: VideoSource(size: size, events: events), edit: VideoEdit(),
+                                                            spec: spec, progress: progress)
+                    folder.remove()
                 case .cursor(let style, let spec):
                     if let recorded = events {
-                        (item, events) = try await BakedCursor.render(video, size: size, events: recorded, style: style, spec: spec,
-                                                                      progress: progress)
+                        let baked = try await BakedCursor.render(folder.video, size: size, events: recorded, style: style, spec: spec,
+                                                                 progress: progress)
+                        folder.follow(baked.item.url)
+                        (rendered, events) = (baked.item, baked.events)
                     }
                 }
             } catch {
                 CaptureCoordinator.shared.report(error)
             }
         }
+        if rendered == nil {
+            do { try folder.deliver() } catch {
+                CaptureCoordinator.shared.report(error)
+                return nil
+            }
+        }
+        var item = rendered ?? CaptureItem(url: folder.capture, kind: .video)
         item.source = context.source
         CaptureContexts.record(context, for: item.url)
         if item.kind == .video, let events { RecordingEvents.record(events, for: item.url) }
@@ -148,10 +159,10 @@ final class RecordingController {
 
     /// The one way a recording ends: stop, discard, a failed restart. Releases everything the session holds,
     /// keeps or deletes the file, and goes back to idle.
-    private func end(_ session: Session, keep: Bool) async -> URL? {
-        let url = await session.tearDown(keep: keep)
+    private func end(_ session: Session, keep: Bool) async -> RecordingFolder? {
+        let folder = await session.tearDown(keep: keep)
         phase = .idle
-        return url
+        return folder
     }
 
     // MARK: Controls
@@ -267,6 +278,10 @@ private final class Session {
     /// Handed over by the setup, or opened when the recording starts without one.
     private var bar: RecordingBar?
     private var events: RecordingEventRecorder?
+    /// Writes the events down every few seconds, for a crash.
+    private var eventSaver: Timer?
+    /// The last save, waited for before the folder is finished or goes.
+    private var saving: Task<Void, Never>?
     private var palette: DrawPalette?
     private var drawKey: TemporaryHotKey?
     private var escapeKey: TemporaryHotKey?
@@ -288,7 +303,7 @@ private final class Session {
 
     /// The pixel size of the recording.
     var size: CGSize {
-        guard let setup = recorder?.setup else { return .zero }
+        guard let setup = recorder?.setup.video else { return .zero }
         return CGSize(width: setup.width, height: setup.height)
     }
 
@@ -311,18 +326,17 @@ private final class Session {
         overlay.show()
         effects = overlay
         let isWindow = if case .window = target { true } else { false }
-        filmsEffects = !isWindow || settings.highlightClicks || showKeys
+        filmsEffects = !isWindow || overlay.feedback != nil
 
         watermark = WatermarkOverlay(frame: frame)
         watermark?.show()
 
-        let overlays: [NSWindow] = [filmsEffects ? overlay.panel : nil, webcam?.panel, watermark?.panel].compactMap { $0 }
         // Let the window server register the overlay windows before ScreenCaptureKit looks for them.
-        if !overlays.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
-        recorder = try await makeRecorder(CaptureSetup.make(for: target, settings: settings, overlays: overlays))
+        if filmsEffects || webcam != nil || watermark != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        recorder = try await makeRecorder(captureSetup())
         effects?.start()
         let events = RecordingEventRecorder(area: frame, recordsWindows: !isWindow, cursorless: settings.rendersCursorLater,
-                                            forAgent: agent != nil,
+                                            forAgent: agent != nil, forEditor: recorder?.setup.separate != nil,
                                             time: Self.clock(of: recorder))
         if let pointed {
             events.onPoint = { [target] in pointed.add($0, of: target, showing: overlay.panel) }
@@ -330,6 +344,9 @@ private final class Session {
         events.start()
         self.events = events
         effects?.record(to: events)
+        eventSaver = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveEvents() }
+        }
 
         let insideFrame = if case .display = target { true } else { false }
         let outline = RecordingOutline(frame: frame, insideFrame: insideFrame)
@@ -353,6 +370,29 @@ private final class Session {
         }
         drawKey = HotKeyCenter.shared.registerTemporary(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | optionKey)) {
             controller.toggleDrawing()
+        }
+    }
+
+    /// What is filmed: the video as it should look and, for the video editor, the screen with the drawings alone. A GIF has
+    /// no editor, and a recording for an agent is one flat video.
+    private func captureSetup() async throws -> StreamRecorder.Setup {
+        let drawings = filmsEffects ? effects?.panel : nil
+        let overlays: [NSWindow] = [drawings, effects?.feedback, webcam?.panel, watermark?.panel].compactMap { $0 }
+        let video = try await CaptureSetup.make(for: target, settings: settings, overlays: overlays)
+        guard settings.format == .video, agent == nil, let editorFPS = video.editorFPS else { return StreamRecorder.Setup(video: video) }
+        let screen = try? await CaptureSetup.make(for: target, settings: settings, overlays: [drawings, watermark?.panel].compactMap { $0 },
+                                                  editorFPS: editorFPS)
+        return StreamRecorder.Setup(video: video, separate: screen)
+    }
+
+    /// Writes what happened so far into the recording's folder, off the main thread.
+    private func saveEvents() {
+        guard let recorder, let events else { return }
+        let folder = recorder.folder, recorded = events.recorded
+        let shapes = recorder.setup.separate == nil ? nil : events.cursorShapes
+        saving = Task.detached(priority: .utility) {
+            try? recorded.json().write(to: folder.events, options: .atomic)
+            if let shapes { folder.write(PointerCaptureFile(recorded, shapes: shapes)) }
         }
     }
 
@@ -431,8 +471,7 @@ private final class Session {
                 .windows.first(where: { $0.windowID == picked.windowID }) {
                 effects.move(to: current.frame.cocoaFlipped)
             }
-            let overlays: [NSWindow] = [effects.panel, webcam?.panel, watermark?.panel].compactMap { $0 }
-            try await recorder.film(CaptureSetup.make(for: target, settings: settings, overlays: overlays))
+            try await recorder.film(captureSetup())
         } catch {
             filmsEffects = false
             Toast.show("Drawings cannot be filmed in this recording", symbol: "exclamationmark.triangle.fill")
@@ -440,12 +479,28 @@ private final class Session {
     }
 
     /// A recorder for `setup`, already capturing.
-    private func makeRecorder(_ setup: CaptureSetup) async throws -> StreamRecorder {
-        let recorder = StreamRecorder(url: Storage.newURL(extension: "mp4"), setup: setup, quality: settings.quality)
+    private func makeRecorder(_ setup: StreamRecorder.Setup) async throws -> StreamRecorder {
+        let folder = try RecordingFolder.create(for: Storage.newURL(extension: "mp4"))
+        let recorder = try StreamRecorder(folder: folder, setup: setup, quality: settings.quality)
+        if setup.separate != nil {
+            var manifest = CaptureManifest()
+            (manifest.pixelWidth, manifest.pixelHeight) = (setup.video.width, setup.video.height)
+            manifest.pixelScale = Double(setup.video.width) / target.cocoaFrame.width
+            manifest.includesSystemAudio = setup.video.configuration.capturesAudio
+            manifest.includesMicrophone = setup.video.configuration.captureMicrophone
+            manifest.pointerSynthesized = settings.showCursor
+            manifest.pressEffectsBaked = false
+            manifest.pressEffectsEnabled = settings.highlightClicks
+            folder.write(manifest)
+            webcam?.film(into: recorder)
+        }
         recorder.onFailure = { error in
             Task { @MainActor in await RecordingController.shared.recorderFailed(error) }
         }
-        try await recorder.start()
+        do { try await recorder.start() } catch {
+            _ = await recorder.finish(discard: true)
+            throw error
+        }
         return recorder
     }
 
@@ -467,6 +522,7 @@ private final class Session {
     func restart() async throws {
         guard let previous = recorder else { return }
         recorder = nil
+        await saving?.value
         _ = await previous.finish(discard: true)
         recorder = try await makeRecorder(previous.setup)
         clock.reset()
@@ -477,13 +533,15 @@ private final class Session {
     }
 
     /// Releases everything, newest first. The controls go at once; the filmed overlays stay until the recorder
-    /// has stopped, so the last frames still show them. Returns the file when `keep` is set and something was recorded.
+    /// has stopped, so the last frames still show them. Returns the folder when `keep` is set and something was recorded.
     @discardableResult
-    func tearDown(keep: Bool) async -> URL? {
+    func tearDown(keep: Bool) async -> RecordingFolder? {
         setPen(false, keep: true)
         setDrawing(false)
         HotKeyCenter.shared.unregisterTemporary(drawKey)
         drawKey = nil
+        eventSaver?.invalidate()
+        eventSaver = nil
         events?.stop()
         bar?.close()
         bar = nil
@@ -491,7 +549,11 @@ private final class Session {
         outline = nil
         let recorder = self.recorder
         self.recorder = nil
-        let url = await recorder?.finish(discard: !keep)
+        await saving?.value
+        let finished = await recorder?.finish(discard: !keep) == true
+        if finished, let recorder, recorder.setup.separate != nil, let input = events?.editorInput {
+            recorder.folder.write(input)
+        }
         effects?.stop()
         effects = nil
         watermark?.close()
@@ -500,6 +562,6 @@ private final class Session {
         webcam = nil
         if hidIcons { DesktopIcons.setHidden(false) }
         hidIcons = false
-        return url
+        return finished ? recorder?.folder : nil
     }
 }

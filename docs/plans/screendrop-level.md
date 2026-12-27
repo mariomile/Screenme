@@ -160,6 +160,20 @@ Measured on 2026-12-27, both builds in turn on copies of the same data, load 3 t
 
 Captures are within the 10% allowed. Launch is 36 ms slower, right at the limit and less than one restart differs from the next.
 
+### After stage 4
+
+Measured on 2026-12-27, both builds in turn on copies of the same data. Medians of three restarts, with the lowest and highest:
+
+| | Before (stage 3) | Stage 4 |
+|---|---|---|
+| Launch, until it answers a command | 330 ms (328 to 360) | 346 ms (329 to 349) |
+| Memory after 30 s idle | 49 MB (49 to 49) | 49 MB (49 to 58) |
+| First capture | 183 ms (167 to 188) | 176 ms (174 to 183) |
+| Next captures | 113 ms (86 to 153) | 103 ms (95 to 134) |
+| Memory 30 s after four captures | 52 MB (51 to 52) | 51 MB (51 to 61) |
+
+Within the 10% allowed. While it records, writing the separate tracks costs more: full screen at 60 fps goes from 106 to about 230 MB and from 2.5 to 3.1 s of CPU every 10 s, and gets 51 to 57 frames a second instead of 56 to 58. At 30 fps no frame is lost.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.
