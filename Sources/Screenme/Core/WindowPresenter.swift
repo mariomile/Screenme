@@ -12,11 +12,12 @@ final class WindowPresenter {
 
     /// Shows the window with `id`, creating it on first use. Returns the window.
     /// A style with `.fullSizeContentView` gets a transparent titlebar with the title hidden.
+    /// `bridging` puts the content's own SwiftUI toolbar and title on the window.
     /// `sizingOptions` is how the content sizes the window; `[]` leaves the window's size to AppKit.
     @discardableResult
     func show<Content: View>(_ id: String, title: String, size: CGSize,
                              style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView],
-                             sizingOptions: NSHostingSizingOptions = .standardBounds,
+                             sizingOptions: NSHostingSizingOptions = .standardBounds, bridging: NSHostingSceneBridgingOptions = [],
                              @ViewBuilder content: () -> Content) -> NSWindow {
         if let window = windows[id] {
             bringToFront(window)
@@ -32,6 +33,7 @@ final class WindowPresenter {
         // `@AppStorage` reads the same store as `Prefs`.
         let host = NSHostingView(rootView: content().defaultAppStorage(Prefs.store))
         host.sizingOptions = sizingOptions
+        host.sceneBridgingOptions = bridging
         window.contentView = host
         Self.center(window)
         windows[id] = window

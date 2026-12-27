@@ -1,8 +1,3 @@
-//
-//  AnnotationBackgroundInspector.swift
-//  Screendrop
-//
-
 import AppKit
 import SwiftUI
 
@@ -78,17 +73,16 @@ struct InspectorBackgroundRow: View {
 
     @State private var isPickerPresented = false
     @State private var isHovering = false
-    @Environment(\.inspectorUsesPills) private var usesPills
 
     var body: some View {
-        let swatch = RoundedRectangle(cornerRadius: usesPills ? 10 : 4, style: .continuous)
+        let swatch = RoundedRectangle(cornerRadius: 4, style: .continuous)
         return Button {
             onEditorAction()
             isPickerPresented = true
         } label: {
             HStack(spacing: 8) {
                 BackgroundSwatch(style: style)
-                    .frame(width: usesPills ? 20 : 26, height: usesPills ? 20 : 18)
+                    .frame(width: 26, height: 18)
                     .clipShape(swatch)
                     .overlay {
                         swatch.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
@@ -106,16 +100,13 @@ struct InspectorBackgroundRow: View {
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(.leading, usesPills ? 6 : 7)
-            .padding(.trailing, usesPills ? 13 : 10)
+            .padding(.leading, 7)
+            .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .inspectorField()
             .overlay {
                 if isHovering || isPickerPresented {
-                    RoundedRectangle(
-                        cornerRadius: usesPills ? InspectorMetrics.controlHeight / 2 : InspectorMetrics.fieldRadius,
-                        style: .continuous
-                    )
+                    RoundedRectangle(cornerRadius: InspectorMetrics.fieldRadius, style: .continuous)
                     .fill(InspectorControlPalette.hoverFill)
                 }
             }
@@ -138,8 +129,6 @@ struct InspectorBackgroundRow: View {
                 onPreview: onPreview,
                 onEndPreview: onEndPreview
             )
-            // The picker is a panel of its own, with ordinary fields.
-            .environment(\.inspectorUsesPills, false)
         }
     }
 }

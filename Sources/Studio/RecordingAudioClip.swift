@@ -1,6 +1,5 @@
 //
 //  RecordingAudioClip.swift
-//  Screendrop
 //
 //  Sound placed under a Studio recording: music, effects, a voiceover, or
 //  a clip's own sound detached from its picture. Clips sit on audio lanes
@@ -79,49 +78,6 @@ nonisolated struct RecordingAudioClip: Identifiable, Codable, Equatable, Hashabl
         self.start = start
         self.fileDuration = fileDuration
         trimEnd = fileDuration
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, source, fileName, displayName, start, trimStart, trimEnd, fileDuration
-        case volume, fadeIn, fadeOut, speed, lane, isLinked, isMuted
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        source = try container.decodeIfPresent(Source.self, forKey: .source) ?? .file
-        fileName = try container.decodeIfPresent(String.self, forKey: .fileName) ?? ""
-        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? fileName
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        trimStart = try container.decodeIfPresent(TimeInterval.self, forKey: .trimStart) ?? 0
-        trimEnd = try container.decode(TimeInterval.self, forKey: .trimEnd)
-        fileDuration = try container.decodeIfPresent(TimeInterval.self, forKey: .fileDuration) ?? trimEnd
-        volume = try container.decodeIfPresent(Double.self, forKey: .volume) ?? 1
-        fadeIn = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeIn) ?? 0
-        fadeOut = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeOut) ?? 0
-        speed = try container.decodeIfPresent(Double.self, forKey: .speed) ?? 1
-        lane = try container.decodeIfPresent(Int.self, forKey: .lane) ?? 0
-        isLinked = try container.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
-        isMuted = try container.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        if source != .file { try container.encode(source, forKey: .source) }
-        try container.encode(fileName, forKey: .fileName)
-        try container.encode(displayName, forKey: .displayName)
-        try container.encode(start, forKey: .start)
-        try container.encode(trimStart, forKey: .trimStart)
-        try container.encode(trimEnd, forKey: .trimEnd)
-        try container.encode(fileDuration, forKey: .fileDuration)
-        try container.encode(volume, forKey: .volume)
-        try container.encode(fadeIn, forKey: .fadeIn)
-        try container.encode(fadeOut, forKey: .fadeOut)
-        if speed != 1 { try container.encode(speed, forKey: .speed) }
-        if lane != 0 { try container.encode(lane, forKey: .lane) }
-        if isLinked { try container.encode(isLinked, forKey: .isLinked) }
-        if isMuted { try container.encode(isMuted, forKey: .isMuted) }
     }
 
     /// Kept inside its file, its ranges and the video.

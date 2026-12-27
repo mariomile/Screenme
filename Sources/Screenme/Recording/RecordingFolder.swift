@@ -66,13 +66,6 @@ struct RecordingFolder {
         if !FileManager.default.fileExists(atPath: screen.path) { remove() }
     }
 
-    /// The tracks follow the file the recording was rendered into, once its video is out of the folder.
-    func follow(_ rendered: URL) {
-        try? FileManager.default.removeItem(at: events)
-        guard FileManager.default.fileExists(atPath: screen.path) else { return remove() }
-        try? FileManager.default.moveItem(at: url, to: Sidecar.tracks.url(for: rendered))
-    }
-
     func write(_ manifest: CaptureManifest) {
         try? CaptureManifest.encoder.encode(manifest).write(to: self.manifest, options: .atomic)
     }
@@ -82,7 +75,7 @@ struct RecordingFolder {
     }
 
     /// Fills in what is only known at the end: how long it is, and the camera's size when there is one.
-    func completeManifest() async {
+    func completeManifest(marks: [CaptureManifest.Mark]) async {
         guard let data = try? Data(contentsOf: manifest),
               var manifest = try? CaptureManifest.decoder.decode(CaptureManifest.self, from: data) else { return }
         manifest.duration = await (try? AVURLAsset(url: screen).load(.duration).seconds) ?? 0
@@ -93,7 +86,39 @@ struct RecordingFolder {
             // The camera's file starts with the screen's (`StreamRecorder`).
             manifest.cameraLeadIn = 0
         }
+        manifest.marks = marks
         write(manifest)
+    }
+
+    // MARK: For the video editor
+
+    /// The folder the video editor opens for `capture`. A recording without separate tracks (an older one, or one too big
+    /// for them) gets a folder with the video itself as its screen, a copy that takes no space on the disk.
+    static func forEditing(_ capture: URL, events: RecordingEvents?) async throws -> RecordingFolder {
+        let existing = RecordingFolder(capture: capture)
+        if FileManager.default.fileExists(atPath: existing.screen.path) { return existing }
+        let video = AVURLAsset(url: capture)
+        guard let track = try await video.loadTracks(withMediaType: .video).first else { throw ScreenmeError.recordingFailed }
+        var manifest = CaptureManifest()
+        let size = try await track.load(.naturalSize)
+        (manifest.pixelWidth, manifest.pixelHeight) = (Int(size.width), Int(size.height))
+        // The file does not say whose sound it is: with any sound, the editor offers a transcript.
+        manifest.includesMicrophone = try await !video.loadTracks(withMediaType: .audio).isEmpty
+        existing.remove()
+        let folder = try create(for: capture)
+        do {
+            if let events {
+                folder.write(PointerCaptureFile(events))
+                manifest.pixelScale = size.width / events.width
+                manifest.marks = events.marks
+            }
+            folder.write(manifest)
+            try FileManager.default.copyItem(at: capture, to: folder.screen)
+        } catch {
+            folder.remove()
+            throw error
+        }
+        return folder
     }
 
     // MARK: After a crash
@@ -116,7 +141,9 @@ struct RecordingFolder {
             let started = try? recording.video.resourceValues(forKeys: [.creationDateKey]).creationDate
             let events = try? JSONDecoder().decode(RecordingEvents.self, from: Data(contentsOf: recording.events))
             guard (try? recording.deliver()) != nil else { continue }
-            await recording.completeManifest()
+            await recording.completeManifest(marks: events?.marks ?? [])
+            // Written when a recording stops, which this one never did: without it the editor has no pointer to draw.
+            if let events, FileManager.default.fileExists(atPath: recording.screen.path) { recording.write(PointerCaptureFile(events)) }
             if let events { await RecordingEvents.record(events, for: recording.capture) }
             recovered.append(CaptureItem(url: recording.capture, kind: .video, date: started ?? Date()))
         }

@@ -1,6 +1,5 @@
 //
 //  StudioMorphCameraRenderer.swift
-//  Screendrop
 //
 //  The camera for an export frame inside a layout morph, drawn on the GPU
 //  into the finished frame: its shadow, its shutter samples clipped to the

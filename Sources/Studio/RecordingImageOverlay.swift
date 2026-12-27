@@ -1,6 +1,5 @@
 //
 //  RecordingImageOverlay.swift
-//  Screendrop
 //
 //  Images and GIFs placed over a Studio recording: a logo, a screenshot, a
 //  sticker or a reaction. Like text, each lives on the recording's clock
@@ -57,25 +56,6 @@ nonisolated struct RecordingImageOverlay: Identifiable, Codable, Equatable, Hash
         self.displayName = displayName
         self.start = start
         self.end = end
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        fileName = try container.decode(String.self, forKey: .fileName)
-        displayName = try container.decodeIfPresent(String.self, forKey: .displayName) ?? fileName
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        end = try container.decode(TimeInterval.self, forKey: .end)
-        center = try container.decodeIfPresent(CGPoint.self, forKey: .center) ?? CGPoint(x: 0.5, y: 0.5)
-        width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 0.3
-        aspect = try container.decodeIfPresent(Double.self, forKey: .aspect) ?? 1
-        rotation = try container.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
-        opacity = try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 1
-        cornerRadius = try container.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 0
-        shadow = try container.decodeIfPresent(Double.self, forKey: .shadow) ?? 0
-        fadeIn = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeIn) ?? 0
-        fadeOut = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeOut) ?? 0
-        isAnimated = try container.decodeIfPresent(Bool.self, forKey: .isAnimated) ?? false
     }
 
     func isActive(atSourceTime time: TimeInterval) -> Bool {

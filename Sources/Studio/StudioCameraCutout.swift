@@ -1,6 +1,5 @@
 //
 //  StudioCameraCutout.swift
-//  Screendrop
 //
 //  The person cut out of the camera's background. Vision's person
 //  segmentation turns each camera frame into a matte; the Metal kernel

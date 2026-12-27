@@ -1,6 +1,5 @@
 //
 //  RecordingTranscriptEditing.swift
-//  Screendrop
 //
 //  Planning for transcript-driven video edits: turns word selections,
 //  filler words, and narration silences into source-time cut ranges for
@@ -17,6 +16,8 @@ nonisolated enum TranscriptEditPlanner {
     private static let fillerSpellings: Set<String> = [
         "um", "umm", "ummm", "uh", "uhh", "uhhh", "uhm", "uhmm",
         "er", "erm", "hmm", "hm", "hmmm", "mhm", "mmm",
+        // Italian. The transcriber writes a lone "ehm" as "M" or "AM" too, but those are also words.
+        "ehm", "ehmm", "mh", "mhh", "mmh", "uhmmm",
     ]
 
     /// A word cut bites up to this far into the silence around it, so the
@@ -63,35 +64,6 @@ nonisolated enum TranscriptEditPlanner {
         let end = min(sourceDuration, last.end + min(maximumWordPadding, gapAfter / 2))
         guard end > start else { return nil }
         return start...end
-    }
-
-    /// Words further apart than this belong to different phrases.
-    static let phraseGap: TimeInterval = 0.45
-
-    /// The phrase a word belongs to: its neighbours up to the nearest
-    /// breath or punctuation on either side.
-    static func phrase(containing index: Int, in words: [RecordingTranscriptWord]) -> ClosedRange<Int>? {
-        guard words.indices.contains(index) else { return nil }
-        func breaks(after i: Int) -> Bool {
-            if words[i + 1].start - words[i].end > phraseGap { return true }
-            guard let last = words[i].displayText.last else { return false }
-            return ".,?!;:".contains(last)
-        }
-        var lower = index
-        while lower > 0, !breaks(after: lower - 1) { lower -= 1 }
-        var upper = index
-        while upper < words.count - 1, !breaks(after: upper) { upper += 1 }
-        return lower...upper
-    }
-
-    /// One cut range per filler word; overlaps collapse when merged.
-    static func fillerCutRanges(
-        in words: [RecordingTranscriptWord],
-        sourceDuration: TimeInterval
-    ) -> [ClosedRange<TimeInterval>] {
-        fillerIndices(in: words).compactMap {
-            cutRange(forWordsAt: $0...$0, in: words, sourceDuration: sourceDuration)
-        }
     }
 
     /// Cuts for every narration pause longer than the threshold, including

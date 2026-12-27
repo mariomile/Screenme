@@ -1,8 +1,7 @@
 //
 //  RecordingStudioModel.swift
-//  Screendrop
 //
-//  View-model for the recording studio: loads a recording session (screen
+//  View-model for the recording studio: loads a recording folder (screen
 //  movie + optional camera movie + pointer-capture sidecar), owns the style
 //  settings and zoom cues, and keeps the screen and camera players in
 //  sync. Layout math lives in RecordingStudioLayout so the live preview and
@@ -106,6 +105,17 @@ enum RecordingStudioExportState: Equatable {
         if case .exporting = self { return true }
         return false
     }
+
+    /// The state's kind without its payload, so progress ticks don't count
+    /// as a change of state.
+    var phase: Int {
+        switch self {
+        case .idle: 0
+        case .exporting: 1
+        case .finished: 2
+        case .failed: 3
+        }
+    }
 }
 
 /// Share-to-cloud pipeline: render the current edits, upload, copy link.
@@ -127,8 +137,9 @@ enum RecordingStudioShareState: Equatable {
 @MainActor
 @Observable
 final class RecordingStudioModel {
-    let sessionURL: URL
-    private(set) var session: RecordingSession?
+    let folderURL: URL
+    let title: String
+    let session: RecordingSession
     private(set) var manifest: CaptureManifest?
     private(set) var pointerCapture = PointerCaptureFile()
     private(set) var recordedPressTimes: [TimeInterval] = [] {
@@ -136,10 +147,7 @@ final class RecordingStudioModel {
     }
     private(set) var sourceDuration: TimeInterval = 0 {
         didSet {
-            memo.removableFillerWordCount = nil
-            memo.trimmableSilenceCount = nil
             memo.transcriptSuggestions = nil
-            memo.transcriptPauseSpans = nil
             memo.cutSeams = nil
         }
     }
@@ -167,26 +175,21 @@ final class RecordingStudioModel {
             if oldValue.camera.isVisible != style.camera.isVisible {
                 updateCameraMatteCache()
             }
-            if oldValue.camera.beauty != style.camera.beauty {
-                updateCameraBeautyPreview()
-            }
             if oldValue.hidesIdleCursor != style.hidesIdleCursor
                 || oldValue.hidesCursorWhileTyping != style.hidesCursorWhileTyping
                 || oldValue.cursorTilt != style.cursorTilt {
                 rebuildPointerTimeline()
             }
-            var unchangedCamera = oldValue.camera
-            unchangedCamera.beauty = style.camera.beauty
             if oldValue.camera.layout != style.camera.layout {
                 rebuildCameraLayoutTimeline()
-            } else if unchangedCamera != style.camera || oldValue.padding != style.padding
+            } else if oldValue.camera != style.camera || oldValue.padding != style.padding
                 || oldValue.cornerRadius != style.cornerRadius
                 || oldValue.minimumFrameInset != style.minimumFrameInset {
                 // These arrive once per pointer move while a field is
                 // scrubbed; rebuilding in place each time stalls the window.
                 scheduleMotionTimelineRebuild()
             }
-            scheduleProjectSave()
+            scheduleSave()
         }
     }
     /// A background shown in the preview while the pointer rests on it in
@@ -212,12 +215,12 @@ final class RecordingStudioModel {
             if remembersChoices, oldValue != zoomEnabled {
                 RecordingStudioDefaults.zoomEnabled = zoomEnabled
             }
-            scheduleProjectSave()
+            scheduleSave()
             rebuildPreviewReframe()
         }
     }
     var exportSettings = VideoCompressionSettings() {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     /// Studio-side input feedback: both are reconstructed from the sidecar,
     /// so they can be toggled after the fact without touching the footage.
@@ -226,20 +229,19 @@ final class RecordingStudioModel {
             if remembersChoices, oldValue != showsClickEffects {
                 RecordingStudioDefaults.showsClickEffects = showsClickEffects
             }
-            scheduleProjectSave()
+            scheduleSave()
         }
     }
     /// Whether a change is the user's own, so the next new recording starts
-    /// from it. Opening a project or an agent's edit doesn't count, and bare
-    /// movies keep their plain look to themselves.
+    /// from it. Opening a recording or an agent's edit doesn't count.
     private var remembersChoices: Bool {
-        isLoaded && !isApplyingDocument && session != nil
+        isLoaded && !isApplyingDocument
     }
     var showsKeystrokes = true {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     var keystrokePlacement: RecordingKeystrokePlacement = .bottomCenter {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     /// Single keys (game controls, typed letters) caption alongside
     /// shortcuts.
@@ -247,7 +249,7 @@ final class RecordingStudioModel {
         didSet {
             guard showsSingleKeys != oldValue else { return }
             rebuildKeystrokeTimeline()
-            scheduleProjectSave()
+            scheduleSave()
         }
     }
     /// Whether the recording logged any plain keys to show.
@@ -257,7 +259,7 @@ final class RecordingStudioModel {
     var inputSounds = RecordingInputSoundSettings() {
         didSet {
             guard inputSounds != oldValue else { return }
-            scheduleProjectSave()
+            scheduleSave()
             guard isLoaded else { return }
             // New sounds rebuild the player once they are rendered; what was
             // playing is dropped now only when it no longer fits.
@@ -271,23 +273,23 @@ final class RecordingStudioModel {
     }
     /// The "2× ›››" badge over sped-up clips; off unless asked for.
     var showsSpeedBadge = false {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     var speedBadgePlacement: RecordingKeystrokePlacement = .topRight {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     var showsSubtitles = true {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     var subtitleStyle = SubtitleBarStyle() {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     /// Output aspect for Export/Share. Anything but `.original` crops the
     /// render with a virtual camera that follows the pointer and zooms;
     /// the Studio preview shows the same crop live.
     var exportAspect: ExportAspectPreset = .original {
         didSet {
-            scheduleProjectSave()
+            scheduleSave()
             rebuildPreviewReframe()
         }
     }
@@ -295,7 +297,7 @@ final class RecordingStudioModel {
     /// framed on the background.
     var exportAspectMode: ExportAspectContentMode = .fill {
         didSet {
-            scheduleProjectSave()
+            scheduleSave()
             rebuildPreviewReframe()
         }
     }
@@ -304,7 +306,7 @@ final class RecordingStudioModel {
     /// video card.
     var videoCropRect = CropGeometry.unit {
         didSet {
-            scheduleProjectSave()
+            scheduleSave()
             if oldValue != videoCropRect { rebuildMotionTimeline() }
         }
     }
@@ -326,14 +328,10 @@ final class RecordingStudioModel {
     private(set) var subtitleTimeline = SubtitleTimeline.empty {
         didSet { refreshPlayheadMarks() }
     }
-    /// Word-level timing behind the cues; empty for projects transcribed
-    /// before transcript editing shipped (cues only).
+    /// Word-level timing behind the cues.
     private(set) var transcriptWords: [RecordingTranscriptWord] = [] {
         didSet {
-            memo.removableFillerWordCount = nil
-            memo.trimmableSilenceCount = nil
             memo.transcriptSuggestions = nil
-            memo.transcriptPauseSpans = nil
             memo.transcriptWordSpans = nil
         }
     }
@@ -342,7 +340,6 @@ final class RecordingStudioModel {
     private(set) var dismissedSuggestionIDs: Set<String> = [] {
         didSet {
             memo.transcriptSuggestions = nil
-            memo.transcriptPauseSpans = nil
         }
     }
     /// Word-timing lookup for karaoke captions; rebuilt with the cues.
@@ -375,8 +372,6 @@ final class RecordingStudioModel {
     var selectedRedactionID: UUID?
     /// What the screen player's composition filters each frame through.
     let redactionPreview = RecordingRedactionPreviewSource()
-    /// What the camera player's composition touches each frame up with.
-    let cameraBeautyPreview = StudioCameraBeautyPreviewSource()
     /// Images and GIFs over the canvas, on the source clock, drawn above
     /// the camera and below text.
     private(set) var imageOverlays: [RecordingImageOverlay] = []
@@ -403,9 +398,6 @@ final class RecordingStudioModel {
     /// A stretch of the edited video marked with I and O, for deleting
     /// the stretch in one go.
     var rangeSelection: ClosedRange<TimeInterval>?
-    /// The classic layout keeps marks set with I and O until they are
-    /// cleared; the new one treats a range as a selection like any other.
-    @ObservationIgnored var keepsRangeThroughSelection = false
     /// Moments flagged with M, on the source clock so they follow the
     /// footage through cuts.
     private(set) var markers: [RecordingMarker] = [] {
@@ -503,7 +495,7 @@ final class RecordingStudioModel {
     var audioVolume: CGFloat = 1 {
         didSet {
             updatePlaybackVolume()
-            scheduleProjectSave()
+            scheduleSave()
         }
     }
 
@@ -583,7 +575,7 @@ final class RecordingStudioModel {
 
     /// Format the audio-only export writes.
     var audioExportFormat: RecordingAudioFormat = .m4a {
-        didSet { scheduleProjectSave() }
+        didSet { scheduleSave() }
     }
     /// Mixes the audio lanes into the audio-only export. Off by default,
     /// so the cleanup round trip never bakes music into the replacement.
@@ -594,10 +586,6 @@ final class RecordingStudioModel {
     /// How that soundtrack lines up with the recording. It is what lets a
     /// cut of the video cut the soundtrack in the same place.
     private(set) var replacementAudioSync: RecordingAudioSync?
-    /// Every soundtrack and media file this editor has used since it
-    /// opened. Undo can bring any of them back, so cleaning up after a save
-    /// leaves them alone until the editor closes.
-    private var undoReferencedFiles = Set<String>()
     private var soundtrackOffsetSnapshot: TimeInterval?
     private var soundtrackOffsetTask: Task<Void, Never>?
     /// Why the last import was rejected, shown next to the Replace control.
@@ -620,7 +608,7 @@ final class RecordingStudioModel {
     private var screenVideoTrack: AVAssetTrack?
     private var shareTask: Task<Void, Never>?
     private var transcriptionTask: Task<Void, Never>?
-    private var projectSaveTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
     private var screenAsset: AVURLAsset?
     private var isTornDown = false
     private var isLoading = false
@@ -636,7 +624,6 @@ final class RecordingStudioModel {
     /// display frame however fast a drag reports.
     private var redactionRefreshTask: Task<Void, Never>?
     /// Re-renders the paused camera frame after a touch-up changes.
-    private var cameraBeautyRefreshTask: Task<Void, Never>?
     /// Ends an inspector edit once its control has rested, so a slider
     /// sweep or a run of typing undoes as one step.
     private var textCoalesceTask: Task<Void, Never>?
@@ -667,10 +654,6 @@ final class RecordingStudioModel {
     private var clipSoundCoalesceTask: Task<Void, Never>?
     private var audioPlaybackRebuildTask: Task<Void, Never>?
     private var mediaLoadTask: Task<Void, Never>?
-    /// The document as of the last explicit save. Everything the user does
-    /// after that lives in memory and in the autosaved draft until they save
-    /// again, which is what makes the close prompt meaningful.
-    private var lastSavedDocument: RecordingEditDocument?
     /// Values the views read on every body evaluation that scan the whole
     /// transcript, the presses, or the cues against every clip. Each is
     /// dropped when one of its inputs changes (the `didSet`s on those, and
@@ -680,11 +663,8 @@ final class RecordingStudioModel {
     private struct DerivedMemo {
         var markerEditorTimes: [(marker: RecordingMarker, time: TimeInterval)]?
         var visibleRecordedPressTimes: [TimeInterval]?
-        var removableFillerWordCount: Int?
-        var trimmableSilenceCount: Int?
         var transcriptSuggestions: [TranscriptSuggestion]?
         var transcriptWordSpans: [TranscriptWordSpan]?
-        var transcriptPauseSpans: [ClosedRange<TimeInterval>]?
         var cutSeams: [RecordingCutSeam]?
         var zoomTimelineBlocks: [RecordingZoomTimelineBlock]?
         var cameraLayoutTimelineBlocks: [RecordingCameraLayoutTimelineBlock]?
@@ -693,39 +673,27 @@ final class RecordingStudioModel {
     /// Set while a stored document is being applied to the model, so the
     /// resulting property writes don't register as user edits.
     private var isApplyingDocument = false
-    /// Loaded by the agent server with no window behind it. Such a model
-    /// edits and exports like any other but doesn't count as an open editor.
-    var isAgentSession = false
-    /// Whether the editor holds edits that have not been committed with an
-    /// explicit save. Stored rather than derived: the title bar and the Save
-    /// button read it on every body evaluation, and rebuilding the whole
-    /// document to compare it there would cost real time while dragging.
-    private(set) var hasUnsavedChanges = false
-    private(set) var saveFlash = false
+    /// Whether edits are waiting to be written to `edit.json`.
+    @ObservationIgnored private var hasChangesToSave = false
+    /// A failed write is told once, not after every change.
+    @ObservationIgnored private var hasReportedSaveFailure = false
+    /// Why the edits found on opening could not be read; they were set aside.
+    @ObservationIgnored private(set) var unreadableEditsError: Error?
+    /// The files a render in flight reads, kept when the window closes.
+    @ObservationIgnored private var renderingFiles = Set<String>()
+    /// The last finished video or GIF and the edits that made it.
+    @ObservationIgnored private var lastDelivered: (file: URL, document: RecordingEditDocument)?
+    private(set) var isMakingReport = false
+    @ObservationIgnored private var terminationObserver: NSObjectProtocol?
 
-    /// Accepts either a recording session folder or a bare video file (so
-    /// history items and old recordings still open, just without events).
-    init(url: URL) {
-        sessionURL = url
-        if RecordingSession.isSessionDirectory(url) {
-            session = RecordingSession(directoryURL: url)
-        } else {
-            session = nil
-        }
+    init(folder: URL, title: String) {
+        folderURL = folder
+        self.title = title
+        session = RecordingSession(directoryURL: folder)
     }
 
     var screenURL: URL {
-        session?.screenURL ?? sessionURL
-    }
-
-    /// False for a bare movie opened from disk: there is no project package
-    /// behind it, so there is nothing to save into.
-    var isProject: Bool { session != nil }
-
-    /// What the window title, share sheet, and Projects browser call this
-    /// project. A bare movie falls back to its file name.
-    var projectDisplayName: String {
-        session?.displayName ?? sessionURL.deletingPathExtension().lastPathComponent
+        session.screenURL
     }
 
     func load() async {
@@ -734,10 +702,8 @@ final class RecordingStudioModel {
         defer { isLoading = false }
         wallpaperCacheLease = AnnotationBackgroundRenderer.beginWallpaperUse()
 
-        if let session {
-            manifest = session.loadCaptureManifest()
-            pointerCapture = session.loadPointerCapture() ?? PointerCaptureFile()
-        }
+        manifest = session.loadCaptureManifest()
+        pointerCapture = session.loadPointerCapture() ?? PointerCaptureFile()
 
         let asset = AVURLAsset(url: screenURL)
         screenAsset = asset
@@ -766,26 +732,24 @@ final class RecordingStudioModel {
             return
         }
 
-        if session != nil {
-            let pointScale = max(manifest?.pixelScale ?? 1, 1)
-            let stream = PointerStreamSanitizer.sanitize(
-                pointerCapture,
-                options: PointerSanitizeOptions(
-                    recordingSizeInPoints: CGSize(
-                        width: videoSize.width / CGFloat(pointScale),
-                        height: videoSize.height / CGFloat(pointScale)
-                    )
+        let pointScale = max(manifest?.pixelScale ?? 1, 1)
+        let stream = PointerStreamSanitizer.sanitize(
+            pointerCapture,
+            options: PointerSanitizeOptions(
+                recordingSizeInPoints: CGSize(
+                    width: videoSize.width / CGFloat(pointScale),
+                    height: videoSize.height / CGFloat(pointScale)
                 )
             )
-            pointerCapture = stream.sanitizedCapture
-            recordedPressTimes = pointerCapture.presses
-                .filter { $0.phase == .down }
-                .map(\.time)
-            hasPlainKeys = pointerCapture.keystrokes.contains { $0.isPlainKey == true }
-            rebuildKeystrokeTimeline()
-        }
+        )
+        pointerCapture = stream.sanitizedCapture
+        recordedPressTimes = pointerCapture.presses
+            .filter { $0.phase == .down }
+            .map(\.time)
+        hasPlainKeys = pointerCapture.keystrokes.contains { $0.isPlainKey == true }
+        rebuildKeystrokeTimeline()
 
-        if let session, session.hasCamera {
+        if session.hasCamera {
             hasCameraVideo = true
             cameraOffset = manifest?.cameraLeadIn ?? 0
             if let aspect = await RecordingCameraVideo.aspect(of: session.cameraURL) {
@@ -797,57 +761,46 @@ final class RecordingStudioModel {
             cameraPlayer.replaceCurrentItem(with: AVPlayerItem(url: session.cameraURL))
             cameraPlayer.actionAtItemEnd = .pause
             cameraPlayer.isMuted = true
-            updateCameraBeautyPreview()
         } else {
             style.camera.isVisible = false
         }
 
-        lastSavedDocument = session?.loadEditDocument()
-        // A draft that outlived its editor means the last session ended
-        // without a save - a crash, a force quit, or a Studio window that is
-        // still open elsewhere. Reopen on the draft so nothing is lost; the
-        // project simply opens dirty.
-        let document = session?.effectiveEditDocument()
-        // Sessions recorded before the toggle moved into Studio stored the
-        // choice in the manifest; honor it as the default.
+        var document: RecordingEditDocument?
+        do {
+            document = try session.loadEditDocument()
+        } catch {
+            do {
+                try session.setAsideEditDocument()
+            } catch {
+                // Opening would overwrite them.
+                loadError = "The edits of this recording could not be read: \(error.localizedDescription)"
+                return
+            }
+            unreadableEditsError = error
+        }
         showsClickEffects = RecordingStudioDefaults.showsClickEffects
             ?? manifest?.pressEffectsEnabled ?? true
-        // A brand new recording has no project yet, so it also starts from
-        // the remembered export choice.
         exportSettings = RecordingExportPreferences.lastSettings
         if let document {
             applyDocumentSettings(document)
-        } else if session == nil {
-            // Legacy bare movies use the same editor, but open visually
-            // unchanged until the user explicitly adds styling.
-            style = RecordingStudioStyle(
-                background: .none,
-                padding: 0,
-                cornerRadius: 0,
-                shadow: 0,
-                camera: RecordingCameraBubbleSettings(isVisible: false)
-            )
-            zoomEnabled = false
         } else {
             zoomCues = ZoomCueSynthesizer.cues(from: pointerCapture, duration: sourceDuration)
-            // A new recording starts from the last look set in any recording.
+            // A recording that was never edited starts from the last look
+            // set in any recording.
             var remembered = RecordingStudioDefaults.style
             remembered.camera.isVisible = hasCameraVideo
             style = remembered
             appliedStylePresetID = RecordingStudioStylePresetStore.shared.presets
                 .first { $0.matches(remembered) }?.id
             zoomEnabled = RecordingStudioDefaults.zoomEnabled
+            markers = (manifest?.marks ?? []).map { RecordingMarker(sourceTime: $0.time, note: $0.note) }
         }
 
-        if let storedClips = document?.clips, !storedClips.isEmpty {
-            clipTimeline = RecordingClipTimeline(segments: storedClips)
+        if let document, !document.clips.isEmpty {
+            clipTimeline = RecordingClipTimeline(segments: document.clips)
                 .normalized(to: sourceDuration)
         } else {
-            clipTimeline = .legacyTrim(
-                start: document?.trimStart,
-                end: document?.trimEnd,
-                sourceDuration: sourceDuration
-            )
+            clipTimeline = .full(sourceDuration: sourceDuration)
         }
         duration = clipTimeline.duration
         // Nothing is selected until the user picks a clip; an unsplit
@@ -856,7 +809,7 @@ final class RecordingStudioModel {
 
         // Resolve the imported soundtrack before the first player item is
         // built, so the editor opens already playing what it will export.
-        if let session, let fileName = document?.replacementAudioFileName {
+        if let fileName = document?.replacementAudioFileName {
             let url = session.directoryURL.appendingPathComponent(fileName)
             if FileManager.default.fileExists(atPath: url.path) {
                 let loadedAudio = await RecordingReplacementAudio.load(
@@ -887,30 +840,15 @@ final class RecordingStudioModel {
         rebuildPreviewReframe()
         loadTimelineThumbnails()
 
-        if let session {
-            if session.hasUnsavedDraft {
-                // Reopened on a draft that outlived its editor.
-                hasUnsavedChanges = true
-            } else if lastSavedDocument == nil {
-                // A recording that has never been saved is unsaved work by
-                // definition, which is what makes the close prompt offer to
-                // throw the whole thing away.
-                hasUnsavedChanges = true
-            } else {
-                hasUnsavedChanges = false
-                // Adopt the loaded document in its normalized in-memory form
-                // as the baseline. Defaults filled in during load (an export
-                // preset an older project never stored, clips normalized to
-                // the real duration) would otherwise read as edits.
-                lastSavedDocument = currentDocument()
-            }
-            session.updateProjectMetadata { $0.lastOpenedAt = Date() }
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
         }
         StudioProjectRegistry.shared.register(self)
     }
 
-    /// Copies a stored project onto the model. Shared by the initial load and
-    /// by discarding changes, so both routes can never drift apart.
+    /// Copies stored edits onto the model.
     private func applyDocumentSettings(_ document: RecordingEditDocument) {
         isApplyingDocument = true
         defer { isApplyingDocument = false }
@@ -918,64 +856,60 @@ final class RecordingStudioModel {
         style = document.style.value
         zoomEnabled = document.zoomEnabled
         zoomCues = document.zoomCues
-        cameraLayoutCues = (document.cameraLayoutCues ?? []).sorted { $0.start < $1.start }
-        textOverlays = document.textOverlays ?? []
-        redactions = document.redactions ?? []
-        imageOverlays = document.imageOverlays ?? []
-        audioClips = document.audioClips ?? []
-        markers = (document.markers ?? []).sorted { $0.sourceTime < $1.sourceTime }
+        cameraLayoutCues = document.cameraLayoutCues.sorted { $0.start < $1.start }
+        textOverlays = document.textOverlays
+        redactions = document.redactions
+        imageOverlays = document.imageOverlays
+        audioClips = document.audioClips
+        markers = document.markers.sorted { $0.sourceTime < $1.sourceTime }
         loadOverlayMedia()
         redactionPreview.update(redactions: redactions, clipTimeline: clipTimeline)
-        // A project that never chose its own settings inherits whatever
-        // was picked last, so "export as MP4" sticks across recordings.
-        exportSettings = document.exportSettings ?? RecordingExportPreferences.lastSettings
-        if document.exportSettings == nil {
-            // Old projects without export settings may inherit quality/codec
-            // preferences, but keep their original cadence and blur policy.
-            exportSettings.frameRate = nil
-            exportSettings.motionBlurEnabled = nil
-        }
-        showsClickEffects = document.showsClickEffects ?? showsClickEffects
-        showsKeystrokes = document.showsKeystrokes ?? true
-        keystrokePlacement = document.keystrokePlacement ?? .bottomCenter
-        showsSingleKeys = document.showsSingleKeys ?? false
-        inputSounds = document.inputSounds ?? RecordingInputSoundSettings()
-        showsSpeedBadge = document.showsSpeedBadge ?? false
-        speedBadgePlacement = document.speedBadgePlacement ?? .topRight
-        showsSubtitles = document.showsSubtitles ?? true
-        subtitleCues = document.subtitleCues ?? []
+        exportSettings = document.exportSettings
+        showsClickEffects = document.showsClickEffects
+        showsKeystrokes = document.showsKeystrokes
+        keystrokePlacement = document.keystrokePlacement
+        showsSingleKeys = document.showsSingleKeys
+        inputSounds = document.inputSounds
+        showsSpeedBadge = document.showsSpeedBadge
+        speedBadgePlacement = document.speedBadgePlacement
+        showsSubtitles = document.showsSubtitles
+        subtitleCues = document.subtitleCues
         subtitleTimeline = SubtitleTimeline(cues: subtitleCues)
-        transcriptWords = document.subtitleWords ?? []
+        transcriptWords = document.subtitleWords
         karaokeTimeline = KaraokeTimeline(cues: subtitleCues, words: transcriptWords)
         subtitleStyle = document.subtitleStyle
-        exportAspect = document.exportAspectPreset
-        exportAspectMode = document.exportAspectContentMode
-        videoCropRect = document.normalizedVideoCropRect
-        audioExportFormat = document.audioExportFormatValue
-        audioVolume = CGFloat(RecordingAudioGain.normalized(document.audioVolume ?? 1))
+        exportAspect = document.exportAspect
+        exportAspectMode = document.exportAspectMode
+        videoCropRect = RecordingVideoCropGeometry.normalized(document.videoCropRect)
+        audioExportFormat = document.audioExportFormat
+        audioVolume = CGFloat(RecordingAudioGain.normalized(document.audioVolume))
     }
 
     func teardown() {
         guard !isTornDown else { return }
         isTornDown = true
         // Persist only a fully loaded document, before releasing its data.
-        if isLoaded { writeDraftNow() }
+        // A video being exported or shared keeps going without the window.
+        if isLoaded {
+            saveNow()
+            removeUnreferencedFiles(keeping: currentDocument())
+        }
         isLoaded = false
         StudioProjectRegistry.shared.unregister(self)
-        exportTask?.cancel()
+        if let terminationObserver {
+            NotificationCenter.default.removeObserver(terminationObserver)
+        }
+        terminationObserver = nil
         audioExportTask?.cancel()
         replacementAudioTask?.cancel()
-        cancelShare()
         transcriptionTask?.cancel()
-        projectSaveTask?.cancel()
+        saveTask?.cancel()
         cameraMatteTask?.cancel()
         cameraMatteTask = nil
-        exportTask = nil
         audioExportTask = nil
         replacementAudioTask = nil
-        shareTask = nil
         transcriptionTask = nil
-        projectSaveTask = nil
+        saveTask = nil
         timelineThumbnails.releaseResources()
         pause()
         if let timeObserver {
@@ -1012,8 +946,6 @@ final class RecordingStudioModel {
         redactionEditSnapshot = nil
         redactionRefreshTask?.cancel()
         redactionRefreshTask = nil
-        cameraBeautyRefreshTask?.cancel()
-        cameraBeautyRefreshTask = nil
         textCoalesceTask?.cancel()
         redactionCoalesceTask?.cancel()
         imageCoalesceTask?.cancel()
@@ -1022,7 +954,6 @@ final class RecordingStudioModel {
         mediaLoadTask?.cancel()
         imageEditSnapshot = nil
         audioEditSnapshot = nil
-        lastSavedDocument = nil
         pointerCapture = PointerCaptureFile()
         pointerTimeline = .empty
         keystrokeTimeline = .empty
@@ -1213,16 +1144,6 @@ final class RecordingStudioModel {
         )
     }
 
-    /// Picks a stretch of the edited video as the one thing selected, for
-    /// the timeline's Cut button.
-    func selectRange(_ range: ClosedRange<TimeInterval>) {
-        clearTimelineSelection()
-        let lower = min(max(range.lowerBound, 0), duration)
-        let upper = min(max(range.upperBound, lower), duration)
-        guard upper - lower >= RecordingClipSegment.minimumDuration else { return }
-        rangeSelection = lower...upper
-    }
-
     // MARK: Seams
 
     /// Where footage has been cut out, so each cut can be undone on its own.
@@ -1233,29 +1154,6 @@ final class RecordingStudioModel {
         let seams = timeline.cutSeams(sourceDuration: duration)
         memo.cutSeams = seams
         return seams
-    }
-
-    /// Puts the footage a seam stands for back where it was cut from.
-    func restoreSeam(_ seam: RecordingCutSeam) {
-        let next = clipTimeline.restoringSourceRange(seam.source).normalized(to: sourceDuration)
-        guard next != clipTimeline else { return }
-        rangeSelection = nil
-        let updatedCues = Self.rebuildingCueTexts(
-            subtitleCues,
-            words: transcriptWords,
-            cutRanges: [seam.source],
-            surviving: next
-        )
-        if updatedCues != subtitleCues {
-            applySubtitleCues(updatedCues, actionName: "Bring Back Cut")
-        }
-        applyClipTimeline(
-            next,
-            selectedID: nil,
-            selectsClip: false,
-            playheadTime: seam.editorTime,
-            actionName: "Bring Back Cut"
-        )
     }
 
     // MARK: Markers
@@ -1294,7 +1192,7 @@ final class RecordingStudioModel {
             target.applyMarkers(previous, actionName: actionName)
         }
         markers = sorted
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     /// Jumps the playhead to the next or previous cut.
@@ -1449,10 +1347,15 @@ final class RecordingStudioModel {
         selectedLayoutCueID = id
     }
 
+    /// Whether anything on the timeline or the picture is picked.
+    var hasTimelineSelection: Bool {
+        selectedCue != nil || selectedLayoutCue != nil || selectedText != nil || selectedRedaction != nil
+            || selectedImage != nil || selectedAudioClip != nil || selectedClip != nil
+    }
+
     /// Lets go of whatever is selected on the timeline, like clicking
     /// empty canvas.
     func clearTimelineSelection() {
-        if !keepsRangeThroughSelection { rangeSelection = nil }
         selectedAudioClipIDs = []
         selectedCueID = nil
         selectedClipID = nil
@@ -1603,45 +1506,6 @@ final class RecordingStudioModel {
         case end
     }
 
-    /// Trims to the playhead: the selected audio clip when the playhead is
-    /// inside it, otherwise the video clip under the playhead. Everything
-    /// after closes up, and linked audio is trimmed with the video.
-    func trimToPlayhead(_ edge: TrimEdge) {
-        guard isLoaded else { return }
-        let time = currentTime
-        if let clip = selectedAudioClip, let halves = StudioAudioConform.split(clip, at: time) {
-            var kept = edge == .start ? halves.trailing : halves.leading
-            kept.id = clip.id
-            if edge == .start { kept.fadeIn = clip.fadeIn } else { kept.fadeOut = clip.fadeOut }
-            applyAudioClips(
-                audioClips.map { $0.id == clip.id ? kept : $0 },
-                actionName: edge == .start ? "Trim Audio Start" : "Trim Audio End"
-            )
-            return
-        }
-        guard let location = clipTimeline.location(at: time) else { return }
-        var segment = clipTimeline.segments[location.segmentIndex]
-        let minimum = RecordingClipSegment.minimumDuration
-        switch edge {
-        case .start:
-            guard segment.sourceEnd - location.sourceTime >= minimum,
-                  location.sourceTime - segment.sourceStart > 0.001 else { return }
-            segment.sourceStart = location.sourceTime
-        case .end:
-            guard location.sourceTime - segment.sourceStart >= minimum,
-                  segment.sourceEnd - location.sourceTime > 0.001 else { return }
-            segment.sourceEnd = location.sourceTime
-        }
-        let next = clipTimeline.replacing(segment)
-        applyClipTimeline(
-            next,
-            selectedID: segment.id,
-            // Either way the playhead ends on the new cut.
-            playheadTime: edge == .start ? location.editorStart : time,
-            actionName: edge == .start ? "Trim Start" : "Trim End"
-        )
-    }
-
     // MARK: Clip sound
 
     /// The clip a sound command applies to: the selected one, else the one
@@ -1693,7 +1557,7 @@ final class RecordingStudioModel {
     private func setClipSound(_ timeline: RecordingClipTimeline) {
         clipTimeline = timeline
         updatePlaybackVolume()
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     func toggleClipMuted(id: UUID) {
@@ -1757,7 +1621,7 @@ final class RecordingStudioModel {
         var cursor = segment.sourceStart
         func recorded(to end: TimeInterval) {
             guard hasRecordedAudio, end - cursor > 0.01,
-                  let clip = piece(.recording, name: "\(projectDisplayName) audio",
+                  let clip = piece(.recording, name: "\(title) audio",
                                    sourceStart: cursor, sourceEnd: end,
                                    fileStart: cursor, fileEnd: end,
                                    fileDuration: sourceDuration) else { return }
@@ -1904,7 +1768,7 @@ final class RecordingStudioModel {
             loadError = "Could not update the recording timeline: \(error.localizedDescription)"
         }
         updateActiveTranscriptWord()
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     /// What the motion timelines depend on: the clips' ranges and speeds.
@@ -2042,7 +1906,7 @@ final class RecordingStudioModel {
         } else {
             rebuildViewportTimeline()
         }
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     private func applyZoomCues(_ cues: [ZoomCue], actionName: String) {
@@ -2306,7 +2170,7 @@ final class RecordingStudioModel {
     private func updateCameraMatteCache() {
         let isRendering = exportState.isExporting || shareState.isBusy
         guard isLoaded, !isTornDown, !isRendering, showsCameraLayer,
-              cameraLayoutTimeline.usesCutout, let session,
+              cameraLayoutTimeline.usesCutout,
               !StudioCameraMatteCache.isComplete(forCamera: session.cameraURL)
         else {
             if isRendering || isTornDown {
@@ -2327,7 +2191,7 @@ final class RecordingStudioModel {
     private func replaceLayoutCues(_ cues: [RecordingCameraLayoutCue]) {
         cameraLayoutCues = cues.sorted { $0.start < $1.start }
         rebuildCameraLayoutTimeline()
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     private func applyLayoutCues(_ cues: [RecordingCameraLayoutCue], actionName: String) {
@@ -2539,7 +2403,7 @@ final class RecordingStudioModel {
 
     private func replaceTexts(_ texts: [RecordingTextOverlay]) {
         textOverlays = texts
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     private func applyTexts(_ texts: [RecordingTextOverlay], actionName: String) {
@@ -2653,7 +2517,7 @@ final class RecordingStudioModel {
             }
         }
         scheduleRedactionRefresh()
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     private func applyRedactions(_ all: [RecordingRedaction], actionName: String) {
@@ -2685,51 +2549,18 @@ final class RecordingStudioModel {
         }
     }
 
-    /// The camera player runs a touch-up composition only while there's
-    /// something to touch up, so an untouched camera plays as recorded.
-    private func updateCameraBeautyPreview() {
-        let beauty = style.camera.beauty
-        cameraBeautyPreview.update(beauty)
-        guard let item = cameraPlayer.currentItem else { return }
-        if !beauty.isActive {
-            item.videoComposition = nil
-        } else if item.videoComposition == nil {
-            item.videoComposition = cameraBeautyPreview.makeVideoComposition(for: item.asset)
-        }
-        scheduleCameraBeautyRefresh()
-    }
-
-    /// Like a region edit, a touch-up changed while paused needs the
-    /// camera's frame drawn again.
-    private func scheduleCameraBeautyRefresh() {
-        guard !isPlaying, cameraBeautyRefreshTask == nil else { return }
-        cameraBeautyRefreshTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(16))
-            guard let self, !Task.isCancelled else { return }
-            self.cameraBeautyRefreshTask = nil
-            guard !self.isPlaying, let item = self.cameraPlayer.currentItem else { return }
-            if self.style.camera.beauty.isActive {
-                item.videoComposition = self.cameraBeautyPreview.makeVideoComposition(for: item.asset)
-            }
-            self.movePlayers(to: self.displayTime)
-        }
-    }
-
     // MARK: - Media
 
-    /// Where imported images and audio are copied; nil for a bare movie,
-    /// which has no project folder to keep them in.
-    var mediaDirectoryURL: URL? {
-        session?.directoryURL.appendingPathComponent("media", isDirectory: true)
+    /// Where imported images and audio are copied.
+    var mediaDirectoryURL: URL {
+        session.directoryURL.appendingPathComponent("media", isDirectory: true)
     }
-
-    var canImportMedia: Bool { mediaDirectoryURL != nil && isLoaded }
 
     /// Copies picked images, GIFs and audio into the project and places
     /// them from `time`: images on the Images & Effects track, audio on the
     /// Audio track, several of a kind one after another.
     func importMedia(_ urls: [URL], atEditorTime time: TimeInterval) {
-        guard let directory = mediaDirectoryURL else { return }
+        let directory = mediaDirectoryURL
         mediaImportError = nil
         Task { [weak self] in
             var imageTime = time
@@ -2757,19 +2588,6 @@ final class RecordingStudioModel {
                 self?.mediaImportError = "Couldn't add \(rejected.joined(separator: ", ")). Images, GIFs and audio files can be added."
             }
         }
-    }
-
-    /// One file, awaited: the agent server needs to know it landed before
-    /// it reports back. False when the file isn't an image, GIF, or audio.
-    func importMediaFile(_ url: URL, atEditorTime time: TimeInterval) async -> Bool {
-        guard let directory = mediaDirectoryURL, !isTornDown else { return false }
-        if RecordingOverlayImage.canImport(url) {
-            return await importImage(url, into: directory, atEditorTime: time) != nil
-        }
-        if RecordingAudioClip.canImport(url) {
-            return await importAudio(url, into: directory, atEditorTime: time) != nil
-        }
-        return false
     }
 
     private func copyIntoProject(_ url: URL, directory: URL) -> String? {
@@ -2828,7 +2646,6 @@ final class RecordingStudioModel {
             return nil
         }
         audioSources.files[fileName] = tracks
-        undoReferencedFiles.insert(fileName)
         loadPeaks(for: fileName, url: storedURL)
         // A file dropped right at the end starts from the top instead of
         // landing past everything.
@@ -2869,10 +2686,9 @@ final class RecordingStudioModel {
     /// they arrive.
     private func loadOverlayMedia() {
         mediaLoadTask?.cancel()
-        guard let directory = mediaDirectoryURL, !imageOverlays.isEmpty || !audioClips.isEmpty else { return }
+        let directory = mediaDirectoryURL
+        guard !imageOverlays.isEmpty || !audioClips.isEmpty else { return }
         let imageFiles = Set(imageOverlays.map(\.fileName))
-        undoReferencedFiles.formUnion(imageFiles)
-        undoReferencedFiles.formUnion(audioClips.filter { $0.source == .file }.map(\.fileName))
         let audioFiles = Set(audioClips.filter { $0.source == .file }.map(\.fileName))
             .subtracting(audioSources.files.keys)
         let store = overlayImages
@@ -2921,7 +2737,7 @@ final class RecordingStudioModel {
     }
 
     func overlayImageURL(for overlay: RecordingImageOverlay) -> URL? {
-        mediaDirectoryURL?.appendingPathComponent(overlay.fileName)
+        mediaDirectoryURL.appendingPathComponent(overlay.fileName)
     }
 
     func selectImage(id: UUID) {
@@ -2961,7 +2777,7 @@ final class RecordingStudioModel {
         var all = imageOverlays
         all[index] = updated
         imageOverlays = all
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     func editImage(_ overlay: RecordingImageOverlay, actionName: String) {
@@ -2983,7 +2799,7 @@ final class RecordingStudioModel {
             target.applyImages(previous, actionName: actionName)
         }
         imageOverlays = all
-        scheduleProjectSave()
+        scheduleSave()
         if let selectedImageID, !all.contains(where: { $0.id == selectedImageID }) {
             self.selectedImageID = nil
         }
@@ -3255,7 +3071,7 @@ final class RecordingStudioModel {
 
     private func replaceAudioClips(_ all: [RecordingAudioClip]) {
         audioClips = all
-        scheduleProjectSave()
+        scheduleSave()
         // Volume and fades only change the mix; anything that moves audio
         // in time needs the composition rebuilt.
         if audioPlan.placement != playbackAudioPlacement {
@@ -3355,15 +3171,6 @@ final class RecordingStudioModel {
         return lower...upper
     }
 
-    var visibleRecordedPressTimes: [TimeInterval] {
-        let presses = recordedPressTimes
-        let timeline = clipTimeline
-        if let cached = memo.visibleRecordedPressTimes { return cached }
-        let times = presses.compactMap { timeline.editorTime(forSourceTime: $0) }
-        memo.visibleRecordedPressTimes = times
-        return times
-    }
-
     /// One visual block per cue on the edited timeline. A cue's per-segment
     /// slices are always contiguous in editor time (a cut removes the editor
     /// time between them), so they merge into a single block - cutting a clip
@@ -3442,95 +3249,71 @@ final class RecordingStudioModel {
         rebuildPreviewReframe()
     }
 
-    private func scheduleProjectSave() {
-        guard isLoaded, !isApplyingDocument, session != nil else { return }
-        hasUnsavedChanges = true
-        projectSaveTask?.cancel()
-        projectSaveTask = Task { [weak self] in
+    private func scheduleSave() {
+        guard isLoaded, !isApplyingDocument else { return }
+        hasChangesToSave = true
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            self?.writeDraftNow()
+            self?.saveNow()
+        }
+    }
+
+    /// Writes the edits to `edit.json`, now. A failure is told once. A
+    /// recording that was only looked at keeps opening on the remembered look.
+    private func saveNow() {
+        guard isLoaded, hasChangesToSave else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        do {
+            try session.writeEditDocument(currentDocument())
+            hasChangesToSave = false
+        } catch {
+            guard !hasReportedSaveFailure else { return }
+            hasReportedSaveFailure = true
+            FailureAlert.present(
+                message: "Your edits could not be saved",
+                error: error,
+                detail: "They stay in the editor, and the next change tries again."
+            )
         }
     }
 
     /// Every edit in the editor, as a storable document.
     private func currentDocument() -> RecordingEditDocument {
         RecordingEditDocument(
-            style: style,
+            style: StoredRecordingStudioStyle(style),
             zoomEnabled: zoomEnabled,
             zoomCues: zoomCues.filter { !$0.isImplicit },
-            cameraLayoutCues: cameraLayoutCues.isEmpty ? nil : cameraLayoutCues,
-            textOverlays: textOverlays.isEmpty ? nil : textOverlays,
-            redactions: redactions.isEmpty ? nil : redactions,
-            imageOverlays: imageOverlays.isEmpty ? nil : imageOverlays,
-            audioClips: audioClips.isEmpty ? nil : audioClips,
-            clipTimeline: clipTimeline,
+            cameraLayoutCues: cameraLayoutCues,
+            textOverlays: textOverlays,
+            redactions: redactions,
+            imageOverlays: imageOverlays,
+            audioClips: audioClips,
+            clips: clipTimeline.segments,
             exportSettings: exportSettings,
             showsClickEffects: showsClickEffects,
             showsKeystrokes: showsKeystrokes,
             keystrokePlacement: keystrokePlacement,
-            showsSingleKeys: showsSingleKeys ? true : nil,
-            // Written only when they differ from the defaults, so projects
-            // that never touch the badge stay byte-identical on disk.
-            showsSpeedBadge: showsSpeedBadge ? true : nil,
-            speedBadgePlacement: speedBadgePlacement == .topRight ? nil : speedBadgePlacement,
+            showsSingleKeys: showsSingleKeys,
+            showsSpeedBadge: showsSpeedBadge,
+            speedBadgePlacement: speedBadgePlacement,
             showsSubtitles: showsSubtitles,
-            subtitleCues: subtitleCues.isEmpty ? nil : subtitleCues,
-            subtitleWords: transcriptWords.isEmpty ? nil : transcriptWords,
+            subtitleCues: subtitleCues,
+            subtitleWords: transcriptWords,
             subtitleStyle: subtitleStyle,
             exportAspect: exportAspect,
             exportAspectMode: exportAspectMode,
-            videoCropRect: isVideoCropped ? videoCropRect : nil,
+            videoCropRect: videoCropRect,
             replacementAudioFileName: replacementAudio?.url.lastPathComponent,
             replacementAudioDisplayName: replacementAudio?.displayName,
             replacementAudioSync: replacementAudio == nil ? nil : replacementAudioSync,
-            markers: markers.isEmpty ? nil : markers,
+            markers: markers,
             audioExportFormat: audioExportFormat,
             audioVolume: Double(audioVolume),
-            // Written only once touched, so other projects stay as they were.
-            inputSounds: inputSounds == RecordingInputSoundSettings() ? nil : inputSounds
+            inputSounds: inputSounds
         )
-    }
-
-    /// True until the project has been saved at least once. Only these get
-    /// offered "Delete and close" - throwing away a project the user already
-    /// committed to would be unrecoverable.
-    var hasNeverBeenSaved: Bool {
-        guard let session else { return false }
-        return !session.hasSavedProject
-    }
-
-    /// Persists the working copy. Cheap, debounced, and never touches the
-    /// committed `edit.json`, so a crash costs nothing and Save still means
-    /// something.
-    private func writeDraftNow() {
-        guard isLoaded, let session else { return }
-        let document = currentDocument()
-        if document == lastSavedDocument {
-            // Edited back to the saved state (undo, or a discard landing):
-            // the draft is now noise and would reopen the project dirty.
-            session.removeDraftDocument()
-            hasUnsavedChanges = false
-        } else {
-            try? session.writeDraftDocument(document)
-            hasUnsavedChanges = true
-        }
-        dropStaleRender(for: document, in: session)
-    }
-
-    /// A cached flatten that no longer matches the edits is worse than no
-    /// cache: History previews it and Share would upload it.
-    private func dropStaleRender(for document: RecordingEditDocument, in session: RecordingSession) {
-        guard session.existingFinalURL != nil else { return }
-        guard session.freshFinalURL(matching: document) == nil else { return }
-        session.removeFinalVideos()
-    }
-
-    /// Writes the working copy immediately, bypassing the debounce. Used on
-    /// teardown and on quit so no edit is left only in memory.
-    func flushDraft() {
-        projectSaveTask?.cancel()
-        writeDraftNow()
     }
 
     // MARK: - Agent edits
@@ -3599,15 +3382,15 @@ final class RecordingStudioModel {
         isApplyingDocument = true
         zoomCues = document.zoomCues + implicitZoomCues
         let previousTimeline = clipTimeline
-        if let clips = document.clips, !clips.isEmpty {
-            clipTimeline = RecordingClipTimeline(segments: clips).normalized(to: sourceDuration)
+        if !document.clips.isEmpty {
+            clipTimeline = RecordingClipTimeline(segments: document.clips).normalized(to: sourceDuration)
         }
         duration = clipTimeline.duration
         // An edit that changed the video's clips and left the audio clips
         // alone gets what a cut in the editor gets: linked audio is cut
         // with the video and the rest keeps its place.
-        let stored = (document.audioClips ?? []).map { $0.sanitized() }
-        audioClips = (document.audioClips ?? []) == (previous.audioClips ?? [])
+        let stored = document.audioClips.map { $0.sanitized() }
+        audioClips = document.audioClips == previous.audioClips
             ? StudioAudioConform.conform(stored, from: previousTimeline, to: clipTimeline)
             : StudioAudioConform.resolvingLanes(stored)
         isApplyingDocument = false
@@ -3618,111 +3401,7 @@ final class RecordingStudioModel {
         rebuildViewportTimeline()
         rebuildPreviewReframe()
         updateActiveTranscriptWord()
-        scheduleProjectSave()
-    }
-
-    /// ⌘S. Commits the working copy to `edit.json` and clears the draft.
-    @discardableResult
-    func saveProject() -> Bool {
-        guard isLoaded, let session else { return false }
-        flushPendingEdits()
-        projectSaveTask?.cancel()
-        let document = currentDocument()
-        do {
-            try session.writeEditDocument(document)
-            session.removeDraftDocument()
-            removeUnreferencedFiles(in: session, keeping: document)
-            lastSavedDocument = document
-            hasUnsavedChanges = false
-            session.updateProjectMetadata { $0.savedAt = Date() }
-            dropStaleRender(for: document, in: session)
-            RecordingProjectStore.shared.reload()
-            flashSaveConfirmation()
-            return true
-        } catch {
-            FailureAlert.present(message: "The recording project could not be saved", error: error,
-                                 detail: "Your editor will stay open. Try saving again after resolving the problem.")
-            return false
-        }
-    }
-
-    /// Throws away everything since the last save and returns the editor to
-    /// that state. Only offered for projects that have actually been saved.
-    func discardChanges() async {
-        guard isLoaded, let session else { return }
-        projectSaveTask?.cancel()
-        session.removeDraftDocument()
-        guard let document = lastSavedDocument else { return }
-        applyDocumentSettings(document)
-        await applyDocumentTimeline(document)
-        // Rebuilding the timeline touches published state; let the normal
-        // draft path settle the dirty flag rather than assuming it landed.
-        flushDraft()
-    }
-
-    /// Deletes the whole recording package - footage included - and its
-    /// History entry. Reserved for a project that was never saved.
-    func deleteProject() {
-        guard let session else { return }
-        teardown()
-        RecordingProjectStore.shared.delete(session)
-    }
-
-    private func flashSaveConfirmation() {
-        saveFlash = true
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1400))
-            self?.saveFlash = false
-        }
-    }
-
-    /// The parts of a stored project that need the timeline rebuilt around
-    /// them: cuts, the imported soundtrack, and everything derived from both.
-    private func applyDocumentTimeline(_ document: RecordingEditDocument) async {
-        guard !isTornDown, !Task.isCancelled, let session else { return }
-        isApplyingDocument = true
-        defer { isApplyingDocument = false }
-
-        if let storedClips = document.clips, !storedClips.isEmpty {
-            clipTimeline = RecordingClipTimeline(segments: storedClips)
-                .normalized(to: sourceDuration)
-        } else {
-            clipTimeline = .legacyTrim(
-                start: document.trimStart,
-                end: document.trimEnd,
-                sourceDuration: sourceDuration
-            )
-        }
-        duration = clipTimeline.duration
-        // Nothing is selected until the user picks a clip; an unsplit
-        // recording would otherwise open wrapped in selection chrome.
-        selectedClipID = nil
-
-        if let fileName = document.replacementAudioFileName {
-            let url = session.directoryURL.appendingPathComponent(fileName)
-            if url != replacementAudio?.url, FileManager.default.fileExists(atPath: url.path) {
-                let loadedAudio = await RecordingReplacementAudio.load(
-                    url: url,
-                    displayName: document.replacementAudioDisplayName ?? fileName
-                )
-                guard !isTornDown, !Task.isCancelled else { return }
-                adoptReplacementAudio(loadedAudio, sync: document.replacementAudioSync)
-            } else if replacementAudio != nil {
-                replacementAudioSync = document.replacementAudioSync ?? .flat(over: clipTimeline)
-            }
-        } else {
-            adoptReplacementAudio(nil, sync: nil)
-        }
-        audioClips = StudioAudioConform.resolvingLanes(audioClips.map { $0.sanitized() })
-
-        isApplyingDocument = false
-
-        try? rebuildScreenPlayerItem(preserving: currentTime)
-        rebuildPointerTimeline()
-        rebuildViewportTimeline()
-        rebuildPreviewReframe()
-        editUndoManager.removeAllActions()
-        undoRevision += 1
+        scheduleSave()
     }
 
     /// Viewport frame to render at a given time, honoring the zoom toggle.
@@ -3759,10 +3438,10 @@ final class RecordingStudioModel {
         pointerTimeline.artwork(id: id)?.styled(style.cursorStyle, inverted: style.invertsCursor)
     }
 
-    /// Legacy sessions may already contain baked-in press feedback; only
-    /// sidecar-reconstructed sessions can re-render it on demand.
+    /// Press feedback is drawn from the input sidecar, so it can be turned
+    /// on and off after the fact.
     var canShowPressEffects: Bool {
-        pointerIsSynthesized && manifest?.pressEffectsBaked == false
+        pointerIsSynthesized
     }
 
     var showsPressEffects: Bool {
@@ -3782,8 +3461,8 @@ final class RecordingStudioModel {
 
     // MARK: - Transcription
 
-    /// Only narrated sessions can be transcribed; the mic requirement means
-    /// legacy bare movies and silent captures never show the section.
+    /// Only narrated recordings can be transcribed; silent captures never
+    /// show the section.
     var canTranscribe: Bool {
         manifest?.includesMicrophone == true
     }
@@ -3844,7 +3523,6 @@ final class RecordingStudioModel {
     }
 
     private func applyTranscription(_ transcript: RecordingTranscript, automatic: Bool = false) {
-        let wasClean = !hasUnsavedChanges && lastSavedDocument != nil
         subtitleCues = transcript.cues
         subtitleTimeline = SubtitleTimeline(cues: transcript.cues)
         transcriptWords = transcript.words
@@ -3855,20 +3533,8 @@ final class RecordingStudioModel {
         showsSubtitles = !automatic
         transcriptionState = .idle
         updateActiveTranscriptWord()
-        if automatic, wasClean, let session {
-            // The transcript is derived from the footage, not an edit: a
-            // saved project takes it in place instead of turning dirty.
-            projectSaveTask?.cancel()
-            let document = currentDocument()
-            if (try? session.writeEditDocument(document)) != nil {
-                lastSavedDocument = document
-                hasUnsavedChanges = false
-                return
-            }
-        }
-        scheduleProjectSave()
+        scheduleSave()
     }
-
 
     func removeTranscription() {
         // A transcription still running would otherwise land afterwards and
@@ -3881,34 +3547,11 @@ final class RecordingStudioModel {
         karaokeTimeline = .empty
         activeTranscriptWordIndex = nil
         transcriptionState = .idle
-        scheduleProjectSave()
-    }
-
-    func updateSubtitleText(id: UUID, text: String) {
-        guard let index = subtitleCues.firstIndex(where: { $0.id == id }),
-              subtitleCues[index].text != text else {
-            return
-        }
-        subtitleCues[index].text = text
-        subtitleTimeline = SubtitleTimeline(cues: subtitleCues)
-        karaokeTimeline = KaraokeTimeline(cues: subtitleCues, words: transcriptWords)
-        scheduleProjectSave()
-    }
-
-    /// Moves the paused playhead to a cue's first surviving frame; a cue
-    /// whose audio was cut out entirely has no home on the edited timeline.
-    func seekToSubtitle(_ cue: RecordingSubtitleCue) {
-        let target = clipTimeline.editorTime(forSourceTime: cue.start)
-            ?? clipTimeline.editorTime(forSourceTime: (cue.start + cue.end) / 2)
-        guard let target else { return }
-        pause()
-        seek(to: target)
+        scheduleSave()
     }
 
     // MARK: - Transcript editing
 
-    /// Cues-only projects (transcribed before words were stored) can still
-    /// show captions but need a fresh transcription to edit by text.
     var hasTranscriptWords: Bool {
         !transcriptWords.isEmpty
     }
@@ -3917,34 +3560,6 @@ final class RecordingStudioModel {
     func transcriptWordSurvives(_ index: Int) -> Bool {
         guard transcriptWords.indices.contains(index) else { return false }
         return clipTimeline.editorTime(forSourceTime: transcriptWords[index].midpoint) != nil
-    }
-
-    func isFillerWord(_ index: Int) -> Bool {
-        guard transcriptWords.indices.contains(index) else { return false }
-        return TranscriptEditPlanner.isFiller(transcriptWords[index])
-    }
-
-    /// Fillers that would actually be cut - ones already removed don't count.
-    var removableFillerWordCount: Int {
-        let words = transcriptWords
-        let timeline = clipTimeline
-        if let cached = memo.removableFillerWordCount { return cached }
-        let count = TranscriptEditPlanner.fillerIndices(in: words)
-            .count { timeline.editorTime(forSourceTime: words[$0].midpoint) != nil }
-        memo.removableFillerWordCount = count
-        return count
-    }
-
-    /// Narration pauses long enough to trim that still exist in the edit.
-    var trimmableSilenceCount: Int {
-        let words = transcriptWords
-        let timeline = clipTimeline
-        let duration = sourceDuration
-        if let cached = memo.trimmableSilenceCount { return cached }
-        let count = TranscriptEditPlanner.silenceCutRanges(in: words, sourceDuration: duration)
-            .count { !timeline.slices(overlapping: $0.lowerBound, sourceEnd: $0.upperBound).isEmpty }
-        memo.trimmableSilenceCount = count
-        return count
     }
 
     /// Moves the paused playhead to a word's first surviving frame.
@@ -3966,20 +3581,6 @@ final class RecordingStudioModel {
             sourceDuration: sourceDuration
         ) else { return }
         cutSourceRanges([cut], actionName: range.count == 1 ? "Cut Word" : "Cut Words")
-    }
-
-    func removeFillerWords() {
-        cutSourceRanges(
-            TranscriptEditPlanner.fillerCutRanges(in: transcriptWords, sourceDuration: sourceDuration),
-            actionName: "Remove Filler Words"
-        )
-    }
-
-    func trimNarrationSilences() {
-        cutSourceRanges(
-            TranscriptEditPlanner.silenceCutRanges(in: transcriptWords, sourceDuration: sourceDuration),
-            actionName: "Trim Silences"
-        )
     }
 
     // MARK: Suggestions
@@ -4150,7 +3751,7 @@ final class RecordingStudioModel {
         subtitleTimeline = SubtitleTimeline(cues: cues)
         karaokeTimeline = KaraokeTimeline(cues: cues, words: words)
         updateActiveTranscriptWord()
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     private static func leading(of text: String) -> String {
@@ -4185,21 +3786,6 @@ final class RecordingStudioModel {
             spans.append(TranscriptWordSpan(index: index, editorStart: start, editorEnd: end, text: word.displayText))
         }
         memo.transcriptWordSpans = spans
-        return spans
-    }
-
-    /// Long pauses still in the edit, where they play: what a click on the
-    /// timeline's pause marks selects.
-    var transcriptPauseSpans: [ClosedRange<TimeInterval>] {
-        let suggestions = transcriptSuggestions
-        let timeline = clipTimeline
-        if let cached = memo.transcriptPauseSpans { return cached }
-        let spans = suggestions.filter { $0.kind == .pause }.compactMap { pause -> ClosedRange<TimeInterval>? in
-            guard let span = timeline.editorSpan(overlapping: pause.cut.lowerBound, sourceEnd: pause.cut.upperBound),
-                  span.upperBound - span.lowerBound > 0.2 else { return nil }
-            return span.lowerBound...span.upperBound
-        }
-        memo.transcriptPauseSpans = spans
         return spans
     }
 
@@ -4255,7 +3841,7 @@ final class RecordingStudioModel {
         subtitleCues = cues
         subtitleTimeline = SubtitleTimeline(cues: cues)
         karaokeTimeline = KaraokeTimeline(cues: cues, words: transcriptWords)
-        scheduleProjectSave()
+        scheduleSave()
     }
 
     /// Rewrites the text of cues touched by a cut so captions stop showing
@@ -4366,10 +3952,6 @@ final class RecordingStudioModel {
     }
 
     // MARK: - Video crop
-
-    var isVideoCropped: Bool {
-        RecordingVideoCropGeometry.isCropped(videoCropRect)
-    }
 
     var videoCropPixelSize: CGSize {
         let crop = isCroppingVideo ? workingVideoCropRect : videoCropRect
@@ -4549,7 +4131,7 @@ final class RecordingStudioModel {
 
     // MARK: - Export
 
-    func makeExportConfiguration() -> RecordingStudioExporter.Configuration {
+    private func makeExportConfiguration() -> RecordingStudioExporter.Configuration {
         let reframe = makeReframeTrack()
         let fitContentAspect: CGFloat? =
             (exportAspect == .original || exportAspectMode == .fit) && videoSize.height > 0
@@ -4557,7 +4139,7 @@ final class RecordingStudioModel {
                 : nil
         var configuration = RecordingStudioExporter.Configuration(
             screenURL: screenURL,
-            cameraURL: showsCameraLayer && cameraLayoutTimeline.usesCamera ? session?.cameraURL : nil,
+            cameraURL: showsCameraLayer && cameraLayoutTimeline.usesCamera ? session.cameraURL : nil,
             cameraOffset: cameraOffset,
             cameraAspect: cameraVideoAspect,
             style: style,
@@ -4581,7 +4163,7 @@ final class RecordingStudioModel {
             canvasSize: basePreviewCanvasSize,
             videoCropRect: videoCropRect,
             clipTimeline: clipTimeline,
-            exportSettings: exportSettings,
+            exportSettings: renderSettings,
             audioReplacementURL: replacementAudio?.url,
             audioReplacementSync: replacementAudio == nil ? nil : replacementAudioSync,
             audioVolume: Double(audioVolume),
@@ -4768,30 +4350,57 @@ final class RecordingStudioModel {
         return RecordingVideoCropGeometry.viewport(base, crop: previewVideoCropRect)
     }
 
-    /// The flattened deliverable when it provably matches the current
-    /// in-memory edits - the render is stamped with the document that
-    /// produced it. Both Export and Share can then skip the render entirely.
-    private var freshDeliverableURL: URL? {
-        // Measure the actual renderer during development comparisons, even
-        // when this exact document already has a flattened deliverable.
-        guard ProcessInfo.processInfo.environment["SCREENME_EXPORT_BYPASS_CACHE"] != "1" else { return nil }
-        guard let session else { return nil }
-        return session.freshFinalURL(matching: currentDocument())
+    /// The last finished file when nothing has changed since and it is
+    /// still there.
+    private var reusableDelivery: URL? {
+        guard let lastDelivered, lastDelivered.document == currentDocument(),
+              FileManager.default.fileExists(atPath: lastDelivered.file.path) else { return nil }
+        return lastDelivered.file
     }
 
-    private var exportSuggestedFileName: String {
-        let container = exportSettings.effectiveContainer
-        return session.map {
-            $0.directoryURL
-                .deletingPathExtension()
-                .lastPathComponent
-                .appending(".\(container.fileExtension)")
-        } ?? VideoFileActions.exportFileName(for: screenURL, container: container)
+    /// The settings a render uses. A GIF is made from a high quality video
+    /// without sound, at 30 frames a second.
+    private var renderSettings: VideoCompressionSettings {
+        guard exportSettings.container == .gif else { return exportSettings }
+        var settings = exportSettings
+        settings.container = .mp4
+        settings.codec = .h264
+        settings.quality = .high
+        settings.resolution = .original
+        settings.removeAudio = true
+        settings.frameRate = .fps30
+        return settings
     }
 
-    /// Entry point for the export options popover. Assigning settings marks
-    /// the project dirty and drops the cached render, so an unchanged
-    /// confirmation must not touch them.
+    /// Renders the edits to a temporary file, turns it into a GIF when the
+    /// format asks for one, and hands the result to the app. Everything it
+    /// needs is passed in, so it finishes after the window is gone.
+    private static func renderAndDeliver(
+        _ configuration: RecordingStudioExporter.Configuration,
+        folder: URL,
+        gif: (fps: Int, maxWidth: Int)?,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        let renderShare = gif == nil ? 1.0 : 0.8
+        let rendered = try await RecordingStudioExporter().export(configuration) { progress($0 * renderShare) }
+        // What the app did not take stays temporary and goes.
+        var leftovers = [rendered]
+        defer { for file in leftovers { try? FileManager.default.removeItem(at: file) } }
+        guard let gif else {
+            let delivered = try await StudioHost.deliver(rendered, folder)
+            if delivered == rendered { leftovers = [] }
+            return delivered
+        }
+        let animation = try await StudioHost.makeGIF(rendered, gif.fps, gif.maxWidth) { progress(0.8 + 0.2 * $0) }
+        leftovers.append(animation)
+        let delivered = try await StudioHost.deliver(animation, folder)
+        if delivered == animation { leftovers = [rendered] }
+        return delivered
+    }
+
+    /// Entry point for the export options popover. New settings make the last
+    /// finished file stale and are saved, so an unchanged confirmation must
+    /// not touch them.
     func export(settings: VideoCompressionSettings) {
         if settings != exportSettings {
             exportSettings = settings
@@ -4804,43 +4413,31 @@ final class RecordingStudioModel {
         // so a second encode would just fight it for the media engine.
         guard !exportState.isExporting, !shareState.isBusy, isLoaded else { return }
         pause()
-        let previewURL = sessionURL
 
         let run = UUID()
         exportRun = run
 
-        // A fresh deliverable (e.g. right after a share) is byte-identical
-        // to what this render would produce - same configuration builds
-        // both - so exporting becomes a plain copy into the save folder.
-        if let cached = freshDeliverableURL {
-            let suggestedFileName = exportSuggestedFileName
-            exportTask = Task { [weak self] in
-                do {
-                    let savedURL = try await VideoFileActions.saveToDefaultLocation(
-                        from: cached,
-                        suggestedFileName: suggestedFileName
-                    )
-                    RecordingExportNotifier.notifySuccess(fileURL: savedURL)
-                    RecordingExportNotifier.revealIfPreferred(fileURL: savedURL)
-                    if self?.exportRun == run { self?.exportState = .finished(savedURL) }
-                } catch {
-                    if self?.exportRun == run { self?.exportState = .failed(error.localizedDescription) }
-                }
-            }
+        // The same edits as the last file: nothing to render.
+        if let reusable = reusableDelivery {
+            exportState = .finished(reusable)
             return
         }
 
         exportState = .exporting(progress: 0)
 
+        let document = currentDocument()
         let configuration = makeExportConfiguration()
-        let suggestedFileName = exportSuggestedFileName
-
+        let folder = folderURL
+        let gif = exportSettings.container == .gif
+            ? (fps: exportSettings.gifFPS, maxWidth: exportSettings.gifMaxWidth)
+            : nil
+        renderingFiles = Self.referencedFiles(of: document)
         let dockProgressID = DockExportProgressCoordinator.shared.start()
 
         exportTask = Task { [weak self] in
+            defer { DockExportProgressCoordinator.shared.finish(dockProgressID) }
             do {
-                let exporter = RecordingStudioExporter()
-                let temporaryURL = try await exporter.export(configuration) { progress in
+                let file = try await Self.renderAndDeliver(configuration, folder: folder, gif: gif) { progress in
                     Task { @MainActor [weak self] in
                         DockExportProgressCoordinator.shared.update(dockProgressID, progress: progress)
                         if self?.exportRun == run, self?.exportState.isExporting == true {
@@ -4848,23 +4445,15 @@ final class RecordingStudioModel {
                         }
                     }
                 }
-                let savedURL = try await VideoFileActions.saveToDefaultLocation(
-                    from: temporaryURL,
-                    suggestedFileName: suggestedFileName
-                )
-                try? FileManager.default.removeItem(at: temporaryURL)
-                DockExportProgressCoordinator.shared.finish(dockProgressID)
-                RecordingExportNotifier.notifySuccess(fileURL: savedURL)
-                RecordingExportNotifier.revealIfPreferred(fileURL: savedURL)
-                if self?.exportRun == run { self?.exportState = .finished(savedURL) }
+                self?.lastDelivered = (file, document)
+                self?.renderingFiles = []
+                if self?.exportRun == run { self?.exportState = .finished(file) }
             } catch is CancellationError {
-                DockExportProgressCoordinator.shared.finish(dockProgressID)
                 if self?.exportRun == run { self?.exportState = .idle }
             } catch RecordingStudioExporter.ExportError.cancelled {
-                DockExportProgressCoordinator.shared.finish(dockProgressID)
                 if self?.exportRun == run { self?.exportState = .idle }
             } catch {
-                DockExportProgressCoordinator.shared.finish(dockProgressID)
+                self?.renderingFiles = []
                 if self?.exportRun == run { self?.exportState = .failed(error.localizedDescription) }
             }
         }
@@ -4876,6 +4465,28 @@ final class RecordingStudioModel {
         exportRun = UUID()
         if exportState.isExporting {
             exportState = .idle
+        }
+    }
+
+    /// The report is made from the recording as it was captured, so what is pixelated here shows in it.
+    private func confirmsUncoveredReport() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The report will show what you pixelated"
+        alert.informativeText = "Report for AI uses the whole recording, without your edits."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Make Report")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    /// Makes the Report for AI of the whole recording, without these edits.
+    func makeReport() {
+        guard !isMakingReport, redactions.isEmpty || confirmsUncoveredReport() else { return }
+        isMakingReport = true
+        let folder = folderURL
+        Task { [weak self] in
+            await StudioHost.makeReport(folder)
+            self?.isMakingReport = false
         }
     }
 
@@ -4899,10 +4510,7 @@ final class RecordingStudioModel {
     }
 
     private var audioExportSuggestedFileName: String {
-        let base = session.map {
-            $0.directoryURL.deletingPathExtension().lastPathComponent
-        } ?? screenURL.deletingPathExtension().lastPathComponent
-        return "\(base).\(audioExportFormat.fileExtension)"
+        "\(title).\(audioExportFormat.fileExtension)"
     }
 
     /// Writes the edited soundtrack on its own, for cleanup in a tool that
@@ -4938,14 +4546,9 @@ final class RecordingStudioModel {
                         }
                     }
                 }
-                let savedURL = try await VideoFileActions.saveToDefaultLocation(
-                    from: temporaryURL,
-                    suggestedFileName: suggestedFileName
-                )
-                try? FileManager.default.removeItem(at: temporaryURL)
+                let savedURL = try ExportFiles.saveAudio(temporaryURL, named: suggestedFileName)
                 DockExportProgressCoordinator.shared.finish(dockProgressID)
-                RecordingExportNotifier.notifySuccess(fileURL: savedURL)
-                RecordingExportNotifier.revealIfPreferred(fileURL: savedURL)
+                NSWorkspace.shared.activateFileViewerSelecting([savedURL])
                 if self?.audioExportRun == run { self?.audioExportState = .finished(savedURL) }
             } catch is CancellationError {
                 DockExportProgressCoordinator.shared.finish(dockProgressID)
@@ -4978,29 +4581,20 @@ final class RecordingStudioModel {
 
         replacementAudioError = nil
         let displayName = pickedURL.lastPathComponent
-        var copiedURL: URL?
-        let storedURL: URL
-        if let session {
-            let destination = session.directoryURL
-                .appendingPathComponent(
-                    "\(RecordingSession.replacementAudioBaseName)-\(UUID().uuidString.prefix(8).lowercased())"
-                )
-                .appendingPathExtension(pickedURL.pathExtension.isEmpty ? "m4a" : pickedURL.pathExtension)
-            do {
-                let accessing = pickedURL.startAccessingSecurityScopedResource()
-                defer { if accessing { pickedURL.stopAccessingSecurityScopedResource() } }
-                try FileManager.default.copyItem(at: pickedURL, to: destination)
-            } catch {
-                replacementAudioError = "Could not import that file: \(error.localizedDescription)"
-                return
-            }
-            storedURL = destination
-            copiedURL = destination
-        } else {
-            // Bare movies have no project folder to copy into; they
-            // reference the picked file where it sits.
-            storedURL = pickedURL
+        let destination = session.directoryURL
+            .appendingPathComponent(
+                "\(RecordingSession.replacementAudioBaseName)-\(UUID().uuidString.prefix(8).lowercased())"
+            )
+            .appendingPathExtension(pickedURL.pathExtension.isEmpty ? "m4a" : pickedURL.pathExtension)
+        do {
+            let accessing = pickedURL.startAccessingSecurityScopedResource()
+            defer { if accessing { pickedURL.stopAccessingSecurityScopedResource() } }
+            try FileManager.default.copyItem(at: pickedURL, to: destination)
+        } catch {
+            replacementAudioError = "Could not import that file: \(error.localizedDescription)"
+            return
         }
+        let storedURL = destination
 
         replacementAudioTask = Task { [weak self] in
             let resolved = await RecordingReplacementAudio.load(
@@ -5010,7 +4604,7 @@ final class RecordingStudioModel {
             guard let self, !Task.isCancelled else { return }
             guard let resolved else {
                 // Never adopted, so nothing can refer to the copy.
-                if let copiedURL { try? FileManager.default.removeItem(at: copiedURL) }
+                try? FileManager.default.removeItem(at: storedURL)
                 self.replacementAudioError = "That file has no audio track."
                 return
             }
@@ -5025,7 +4619,6 @@ final class RecordingStudioModel {
 
     private func adoptReplacementAudio(_ audio: RecordingReplacementAudio?, sync: RecordingAudioSync?) {
         replacementAudio = audio
-        if let audio { undoReferencedFiles.insert(audio.url.lastPathComponent) }
         audioPeaks[Self.soundtrackPeaksKey] = nil
         guard let audio else {
             replacementAudioSync = nil
@@ -5048,7 +4641,7 @@ final class RecordingStudioModel {
         if soundtrackOffsetSnapshot == nil { soundtrackOffsetSnapshot = sync.offset }
         sync.offset = clamped
         replacementAudioSync = sync
-        scheduleProjectSave()
+        scheduleSave()
         scheduleAudioPlaybackRebuild()
         soundtrackOffsetTask?.cancel()
         soundtrackOffsetTask = Task { [weak self] in
@@ -5075,7 +4668,7 @@ final class RecordingStudioModel {
         }
         sync.offset = offset
         replacementAudioSync = sync
-        scheduleProjectSave()
+        scheduleSave()
         scheduleAudioPlaybackRebuild()
     }
 
@@ -5120,19 +4713,16 @@ final class RecordingStudioModel {
         } catch {
             loadError = "Could not update the recording timeline: \(error.localizedDescription)"
         }
-        scheduleProjectSave()
+        scheduleSave()
     }
 
-    /// Deletes soundtracks and media files that neither the saved project
-    /// nor anything this editor has used refers to. Only run after a save:
-    /// until then undo, a discard or the draft may still need any of them.
-    private func removeUnreferencedFiles(in session: RecordingSession, keeping document: RecordingEditDocument) {
-        var kept = undoReferencedFiles
-        if let name = document.replacementAudioFileName { kept.insert(name) }
-        for image in document.imageOverlays ?? [] { kept.insert(image.fileName) }
-        for clip in document.audioClips ?? [] where clip.source == .file { kept.insert(clip.fileName) }
+    /// Deletes soundtracks and media files that no edit refers to. Run when
+    /// the editor closes: until then undo may need any of them.
+    private func removeUnreferencedFiles(keeping document: RecordingEditDocument) {
+        guard !session.hasUnreadableEdits else { return }
+        let kept = Self.referencedFiles(of: document).union(renderingFiles)
         let directory = session.directoryURL
-        let mediaDirectory = directory.appendingPathComponent("media", isDirectory: true)
+        let mediaDirectory = mediaDirectoryURL
         let prefix = RecordingSession.replacementAudioBaseName
         Task.detached(priority: .utility) {
             let fileManager = FileManager.default
@@ -5147,107 +4737,86 @@ final class RecordingStudioModel {
         }
     }
 
+    private static func referencedFiles(of document: RecordingEditDocument) -> Set<String> {
+        var files = Set<String>()
+        if let name = document.replacementAudioFileName { files.insert(name) }
+        for image in document.imageOverlays { files.insert(image.fileName) }
+        for clip in document.audioClips where clip.source == .file { files.insert(clip.fileName) }
+        return files
+    }
+
     // MARK: - Share to cloud
 
     var canShareToCloud: Bool {
         StudioUploads.shared.isAvailable
     }
 
-    /// The Loom loop: render the current edits, cache the result as the
-    /// session's flattened deliverable, upload it, and copy the share
-    /// link - without leaving the Studio or touching a save panel.
+    /// Renders the current edits, hands the file to the app, uploads it and
+    /// copies the share link, without leaving the Studio.
     func shareToCloud(title: String) {
         guard !shareState.isBusy, !exportState.isExporting, isLoaded,
               canShareToCloud else {
             return
         }
         pause()
-        // Flush the draft first so the deliverable-invalidation in the
-        // debounced autosave can't race the file this render produces.
-        projectSaveTask?.cancel()
-        writeDraftNow()
 
-        // A fresh deliverable (e.g. sharing again without edits) skips
-        // the render and goes straight to upload.
-        let cachedDeliverable = freshDeliverableURL
-        let configuration = cachedDeliverable == nil ? makeExportConfiguration() : nil
-        let session = session
-        let renderedDocument = session == nil ? nil : currentDocument()
-        shareState = cachedDeliverable == nil ? .rendering(progress: 0) : .uploading
+        let document = currentDocument()
+        // The same edits as the last file: straight to the upload.
+        let reusable = reusableDelivery
+        let configuration = makeExportConfiguration()
+        let folder = folderURL
+        let gif = exportSettings.container == .gif
+            ? (fps: exportSettings.gifFPS, maxWidth: exportSettings.gifMaxWidth)
+            : nil
+        shareState = reusable == nil ? .rendering(progress: 0) : .uploading
         let run = UUID()
         shareRun = run
+        if reusable == nil { renderingFiles = Self.referencedFiles(of: document) }
 
         shareTask = Task { [weak self] in
-            // Bare (session-less) videos upload straight from the render's
-            // temp file; whatever happens, it must not outlive the share.
-            var temporaryUploadURL: URL?
-            defer {
-                if let temporaryUploadURL {
-                    try? FileManager.default.removeItem(at: temporaryUploadURL)
-                }
-            }
             do {
-                let uploadURL: URL
-                if let cachedDeliverable {
-                    uploadURL = cachedDeliverable
-                } else if let configuration {
+                let file: URL
+                if let reusable {
+                    file = reusable
+                } else {
                     // The render leg gets its own Dock entry; the upload
-                    // leg's Dock progress is owned by CloudUploader, so
-                    // the two never overlap.
+                    // leg's progress is the uploader's.
                     let dockProgressID = DockExportProgressCoordinator.shared.start()
-                    let temporaryURL: URL
-                    do {
-                        temporaryURL = try await RecordingStudioExporter().export(configuration) { progress in
-                            Task { @MainActor [weak self] in
-                                DockExportProgressCoordinator.shared.update(dockProgressID, progress: progress)
-                                if self?.shareRun == run, case .rendering = self?.shareState {
-                                    self?.shareState = .rendering(progress: progress)
-                                }
+                    defer { DockExportProgressCoordinator.shared.finish(dockProgressID) }
+                    file = try await Self.renderAndDeliver(configuration, folder: folder, gif: gif) { progress in
+                        Task { @MainActor [weak self] in
+                            DockExportProgressCoordinator.shared.update(dockProgressID, progress: progress)
+                            if self?.shareRun == run, case .rendering = self?.shareState {
+                                self?.shareState = .rendering(progress: progress)
                             }
                         }
-                        DockExportProgressCoordinator.shared.finish(dockProgressID)
-                    } catch {
-                        DockExportProgressCoordinator.shared.finish(dockProgressID)
-                        throw error
                     }
-                    // From here the deferred cleanup owns the temp render;
-                    // once it moves into the session the delete is a
-                    // harmless no-op.
-                    temporaryUploadURL = temporaryURL
-
-                    // Session recordings keep the render as the flattened
-                    // deliverable, so history, preview, and sidecar mapping
-                    // all agree on what was shared.
-                    if let session {
-                        uploadURL = try session.installFinalVideo(
-                            movingFrom: temporaryURL,
-                            renderedFrom: renderedDocument
-                        )
-                    } else {
-                        uploadURL = temporaryURL
-                    }
-                } else {
-                    return
+                    self?.lastDelivered = (file, document)
+                    self?.renderingFiles = []
                 }
 
-                guard let self, !Task.isCancelled, self.shareRun == run else { return }
-                self.shareState = .uploading
+                guard !Task.isCancelled else { return }
+                if let model = self {
+                    guard model.shareRun == run else { return }
+                    model.shareState = .uploading
+                }
                 let itemID = UUID()
-                self.shareItemID = itemID
+                self?.shareItemID = itemID
                 let link = try await StudioUploads.shared.upload(
                     itemID: itemID,
-                    fileURL: uploadURL,
+                    fileURL: file,
                     title: title
                 )
 
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(link, forType: .string)
-                if self.shareRun == run { self.shareState = .finished(link) }
+                if self?.shareRun == run { self?.shareState = .finished(link) }
             } catch is CancellationError {
                 if self?.shareRun == run { self?.shareState = .idle }
             } catch RecordingStudioExporter.ExportError.cancelled {
                 if self?.shareRun == run { self?.shareState = .idle }
             } catch {
+                self?.renderingFiles = []
                 if self?.shareRun == run { self?.shareState = .failed(error.localizedDescription) }
             }
         }

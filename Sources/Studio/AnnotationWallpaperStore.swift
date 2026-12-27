@@ -1,8 +1,3 @@
-//
-//  AnnotationWallpaperStore.swift
-//  Screendrop
-//
-
 import Foundation
 import Observation
 
@@ -106,7 +101,7 @@ final class AnnotationWallpaperStore {
         let standardizedURL = URL(fileURLWithPath: standardizedPath)
         guard Self.isSupportedImageFile(standardizedURL) else { return }
 
-        var paths = UserDefaults.standard.stringArray(forKey: Self.recentWallpaperPathsKey) ?? []
+        var paths = StudioHost.defaults.stringArray(forKey: Self.recentWallpaperPathsKey) ?? []
         guard !paths.contains(standardizedPath) else { return }
         paths.insert(standardizedPath, at: 0)
 
@@ -118,7 +113,7 @@ final class AnnotationWallpaperStore {
             .prefix(Self.maxRecentWallpaperCount)
         let recentPaths = Array(filteredPaths)
 
-        UserDefaults.standard.set(recentPaths, forKey: Self.recentWallpaperPathsKey)
+        StudioHost.defaults.set(recentPaths, forKey: Self.recentWallpaperPathsKey)
         recentWallpapers = recentPaths.map { AnnotationCustomWallpaper(url: URL(fileURLWithPath: $0)) }
         Task { await reload() }
     }
@@ -169,14 +164,14 @@ final class AnnotationWallpaperStore {
     }
 
     nonisolated private static func loadRecentWallpaperURLs() -> [URL] {
-        let paths = UserDefaults.standard.stringArray(forKey: recentWallpaperPathsKey) ?? []
+        let paths = StudioHost.defaults.stringArray(forKey: recentWallpaperPathsKey) ?? []
         let availablePaths = paths.filter { path in
             let url = URL(fileURLWithPath: path)
             return isSupportedImageFile(url)
         }
 
         if availablePaths != paths {
-            UserDefaults.standard.set(availablePaths, forKey: recentWallpaperPathsKey)
+            StudioHost.defaults.set(availablePaths, forKey: recentWallpaperPathsKey)
         }
 
         return availablePaths.map { URL(fileURLWithPath: $0) }

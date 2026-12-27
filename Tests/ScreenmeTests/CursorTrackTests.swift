@@ -30,16 +30,4 @@ final class CursorTrackTests: XCTestCase {
         let decoded = try JSONDecoder().decode(RecordingEvents.self, from: withCursor.json())
         XCTAssertEqual(decoded, withCursor)
     }
-
-    func testSmoothCursorFilmsWithoutTheCursorForVideosOnly() {
-        var settings = RecordingSettings.saved
-        settings.showCursor = true
-        settings.smoothCursor = true
-        settings.format = .video
-        XCTAssertTrue(settings.rendersCursorLater)
-        XCTAssertFalse(settings.filmsCursor)
-        settings.format = .gif
-        XCTAssertFalse(settings.rendersCursorLater)
-        XCTAssertTrue(settings.filmsCursor)
-    }
 }

@@ -1,6 +1,5 @@
 //
 //  GlassCropBar.swift
-//  Screendrop
 //
 //  Crop mode's controls, floating over the bottom of an editor's canvas:
 //  aspect, reset, cancel, and the one inked action that applies the crop.

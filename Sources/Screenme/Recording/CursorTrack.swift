@@ -1,20 +1,12 @@
 import AppKit
 import CoreGraphics
 
-extension Pref {
-    /// Records without the cursor in the picture and lets the video editor draw a smooth one from the cursor track.
-    static let recordingSmoothCursor = PrefKey(name: "recordingSmoothCursor", defaultValue: false)
-}
-
 /// Where the pointer was during a recording, sampled at 60 Hz, and when the left button went down and up.
 /// Times are seconds of the finished video; positions are points from the top-left corner of the recorded area,
 /// like the other events. A still pointer adds no samples: a run of equal positions keeps only its first and last.
 struct CursorTrack: Codable, Equatable {
-    /// True when the recording was filmed without the cursor (Smooth cursor). Stays true after the cursor is drawn in.
+    /// True when the recording shows no cursor.
     var hidden: Bool
-    /// The style the cursor was drawn into the capture with when the recording stopped (`BakedCursor`). Nil when
-    /// nothing was drawn in: the capture is the raw recording.
-    var bakedStyle: CursorStyle? = nil
     var t: [Double] = []
     var x: [Double] = []
     var y: [Double] = []
@@ -23,9 +15,6 @@ struct CursorTrack: Codable, Equatable {
     var up: [Double] = []
 
     var isEmpty: Bool { t.isEmpty }
-
-    /// Whether the capture these events belong to shows the cursor: filmed with it, or drawn in since.
-    var isInPicture: Bool { !hidden || bakedStyle != nil }
 
     /// Adds a sample. A sample at the same position as the previous one only moves the end of the still run.
     mutating func add(time: Double, x px: Double, y py: Double) {

@@ -17,7 +17,7 @@ struct CaptureSetup {
     static func make(for target: CaptureTarget, settings: RecordingSettings, overlays: [NSWindow],
                      editorFPS: Int? = nil) async throws -> CaptureSetup {
         let profile = settings.profile
-        let (filter, config) = try await target.streamSetup(showsCursor: settings.filmsCursor && editorFPS == nil, retina: profile.retina,
+        let (filter, config) = try await target.streamSetup(showsCursor: settings.showCursor && editorFPS == nil, retina: profile.retina,
                                                             including: overlays.map { CGWindowID($0.windowNumber) },
                                                             hidingNotifications: settings.hideNotifications)
         var width = CGFloat(config.width)

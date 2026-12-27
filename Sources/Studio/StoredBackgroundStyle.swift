@@ -1,6 +1,5 @@
 //
 //  StoredBackgroundStyle.swift
-//  Studio
 //
 //  How a background and a border are written in a recording's edits.
 //
@@ -8,9 +7,9 @@
 import SwiftUI
 
 struct StoredScreenshotBorder: Codable, Equatable {
-    var style: AnnotationScreenshotBorderSettings.Style?
-    var tint: AnnotationScreenshotBorderSettings.Tint?
-    var blur: Double?
+    var style: AnnotationScreenshotBorderSettings.Style
+    var tint: AnnotationScreenshotBorderSettings.Tint
+    var blur: Double
     var isEnabled: Bool
     var color: CodableSwatch
     var thickness: Double
@@ -28,9 +27,9 @@ struct StoredScreenshotBorder: Codable, Equatable {
 
     var settings: AnnotationScreenshotBorderSettings {
         AnnotationScreenshotBorderSettings(
-            style: style ?? .solid,
-            tint: tint ?? .dark,
-            blur: CGFloat(min(max(blur ?? 0.45, 0), 1)),
+            style: style,
+            tint: tint,
+            blur: CGFloat(min(max(blur, 0), 1)),
             isEnabled: isEnabled,
             color: color.annotationSwatch,
             thickness: CGFloat(thickness),

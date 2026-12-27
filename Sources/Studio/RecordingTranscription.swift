@@ -1,6 +1,5 @@
 //
 //  RecordingTranscription.swift
-//  Screendrop
 //
 //  Narration subtitles for the recording studio: SpeechAnalyzer (the
 //  macOS 26 on-device transcription engine) turns the recorded microphone
@@ -53,27 +52,11 @@ nonisolated struct RecordingSubtitleCue: Codable, Sendable, Equatable, Identifia
         self.text = text
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case start
-        case end
-        case text
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        // Cues saved before editing shipped carry no identity; mint one so
-        // the editor's list rows stay stable for this session.
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        end = try container.decode(TimeInterval.self, forKey: .end)
-        text = try container.decode(String.self, forKey: .text)
-    }
 }
 
 /// User-adjustable subtitle appearance. The bar is always center-locked
 /// horizontally; only its height position and text size are editable.
-nonisolated struct SubtitleBarStyle: Sendable, Equatable {
+nonisolated struct SubtitleBarStyle: Codable, Sendable, Equatable {
     static let verticalRange: ClosedRange<Double> = 0.1...0.95
     static let fontScaleRange: ClosedRange<Double> = 0.6...1.8
 
@@ -376,27 +359,14 @@ nonisolated enum RecordingTranscriptionService {
         return RecordingTranscript(words: words, cues: cues)
     }
 
-    /// Best transcription locale for the user's language; on-device models
-    /// are per-locale, so an unsupported language has to fail loudly rather
-    /// than produce gibberish English cues. Also used by the live
-    /// teleprompter, which tracks the same narration as it is spoken.
+    /// The transcriber's locale for the language spoken in recordings. Models are per language, so one that is not
+    /// covered fails: another language's model would write gibberish.
     static func resolveLocale() async throws -> Locale {
-        let supported = await SpeechTranscriber.supportedLocales
-        let current = Locale.current
-        if let exact = supported.first(where: {
-            $0.identifier(.bcp47) == current.identifier(.bcp47)
-        }) {
-            return exact
+        let spoken = await StudioHost.spokenLanguage()
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: spoken) else {
+            throw TranscriptionError.unsupportedLocale
         }
-        if let sameLanguage = supported.first(where: {
-            $0.language.languageCode == current.language.languageCode
-        }) {
-            return sameLanguage
-        }
-        if let english = supported.first(where: { $0.language.languageCode?.identifier == "en" }) {
-            return english
-        }
-        throw TranscriptionError.unsupportedLocale
+        return locale
     }
 
     /// Pulls the narration out of the screen movie into a standalone audio

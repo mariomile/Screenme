@@ -1,6 +1,5 @@
 //
 //  RecordingStudioLook.swift
-//  Screendrop
 //
 //  Studio's Style field, and the saved looks it opens, drawn from the
 //  recording’s own frame.

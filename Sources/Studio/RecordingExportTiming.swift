@@ -9,8 +9,8 @@ nonisolated struct RecordingExportTiming: Sendable {
     let motionBlurEnabled: Bool
 
     init(settings: VideoCompressionSettings) {
-        framesPerSecond = settings.effectiveFrameRate.framesPerSecond
-        motionBlurEnabled = settings.effectiveMotionBlurEnabled
+        framesPerSecond = settings.frameRate.framesPerSecond
+        motionBlurEnabled = settings.motionBlurEnabled
     }
 
     var frameInterval: TimeInterval { 1 / framesPerSecond }

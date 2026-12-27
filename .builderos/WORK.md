@@ -4,17 +4,17 @@ The work list for this checkout: one row per piece of work, in the order it will
 
 ## Last session
 **Date:** 2026-12-27 · **By:** Claude, for Mario
-**Branch:** recording-folder; stage 5 on video-editor, in .claude/worktrees/video-editor
-**Did:** finished stage 4 of row 4, the recording folder: tried with real recordings (GIF, sound, pause, restart, discard, a window, drawing, a crash halfway that came back), ten faults from an independent review fixed, 368 + 28 unit tests pass. Started stage 5: the old video editor is out of the app and the new one connected
-**Stopped at:** stage 4 is being measured against the build before it, then it is merged and installed. Stage 5 has never been compiled in the app. The camera track is not tried with a real camera (the Mac's lid was closed). The interface tests still cannot run: macOS times out enabling automation, which only Mario can allow
-**Next:** merge and install stage 4; compile and try stage 5; then stages 6 to 8 and the report to Mario
+**Branch:** main, from video-editor
+**Did:** stage 5 of row 4, the new video editor, tried on a two minute demo with a camera track: split, 2x speed, edits kept on reopening, pixelate, MP4 and GIF export, Report for AI and its warning, Italian transcript and captions, a recording without separate tracks, edits that cannot be read. All unit tests pass, speed and memory are within 10% of stage 4
+**Stopped at:** stage 5 merges and is installed with this commit. Cannot be tried here: a real camera (the Mac's lid was closed), and the interface tests, because macOS asks for an authentication only Mario can give
+**Next:** stage 6, script and captions: the ported pane works in Italian, still to do are hesitations written as "M" and doubled Italian words; then stages 7 and 8 and the report to Mario
 
 ## Open
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
 |---|---|---|---|---|---|---|---|---|
 | 1 | On-screen text per keyframe in the Report for AI | hand a recording to Claude with the context it needs | to try | Mario | | initiatives/report-keyframe-text, claude/mystifying-goldberg-775d79 | record a bug with text on screen, make the Report for AI, paste it into Claude | 2026-12-12 |
 | 2 | Draw on an area capture in place, tools hidden from Settings | Mario draws on every area capture and goes through Edit today | to try | Mario | | initiatives/area-markup, area-markup | in the installed app, capture an area, draw an arrow, press Return and paste; hide a tool in Settings > Screenshots > Drawing tools | 2026-12-18 |
-| 4 | Take over what Screendrop does better, keeping what Screenme does better | Mario wants Screendrop's level with our extras on top | doing | Claude | | docs/plans/screendrop-level.md, stages 1 to 3 merged, stage 4 on recording-folder, stage 5 on video-editor | Library: open it from the menu bar, search a word you remember from a screenshot, press Space, Return to rename. Editor: open a screenshot, tilt it and blur an edge in the look card, save the look, press Done | 2026-12-27 |
+| 4 | Take over what Screendrop does better, keeping what Screenme does better | Mario wants Screendrop's level with our extras on top. Long run: on 2026-12-27 Mario asked to finish every stage without stopping to ask, test it, and report once at the end | doing | Claude | | docs/plans/screendrop-level.md, stages 1 to 5 merged | Library: open it from the menu bar, search a word you remember from a screenshot, press Space, Return to rename. Editor: open a screenshot, tilt it and blur an edge in the look card, save the look, press Done. Video: double click a recording, split it, change speed, open Script, Export | 2026-12-27 |
 | 5 | Record for agent, like Loom: button in the recording bar, pick an element on screen, thumbnails of what was pointed at, visited links, a prompt split into tasks to review, Send to agent | Mario asked to integrate https://www.loom.com/share/7b38f40233934ed7bd995d043b83b228 | to try | Mario | | main, merged from record-for-agent | in the installed app: ⇧⌘5, pick the screen, For Agent, press the pointer button on the bar, point at things while you talk, stop, check the tasks, Send | 2026-12-26 |
 
 ## Closed

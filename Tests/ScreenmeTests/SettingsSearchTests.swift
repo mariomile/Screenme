@@ -13,7 +13,7 @@ final class SettingsSearchTests: XCTestCase {
             .quickAccess: ["Position", "Card size", "Close automatically", "Close after dragging into an app",
                            "Save to folder when it closes automatically"],
             .recording: ["Copy file to clipboard", "Open in video editor", "Create report for AI", "Auto-crop frames", "Frame rate", "Quality",
-                         "Smooth cursor", "Highlight clicks", "Show keystrokes", "Countdown", "Hide desktop icons while recording",
+                         "Highlight clicks", "Show keystrokes", "Countdown", "Hide desktop icons while recording",
                          "Hide notifications", "Record microphone", "Record system audio", "Show webcam"],
             .upload: ["Endpoint", "Region", "Bucket", "Access Key ID", "Secret Access Key", "Public URL", "Test Connection"],
             .text: ["Language", "Keep line breaks", "Detect QR codes", "Translate into"],

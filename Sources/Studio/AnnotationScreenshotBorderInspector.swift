@@ -1,8 +1,3 @@
-//
-//  AnnotationScreenshotBorderInspector.swift
-//  Screendrop
-//
-
 import SwiftUI
 
 struct AnnotationScreenshotBorderInspector: View {

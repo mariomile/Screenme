@@ -1,6 +1,5 @@
 //
 //  RecordingStudioExporter.swift
-//  Screendrop
 //
 //  Offline compositor for studio exports: decodes the screen (and camera)
 //  recordings frame by frame, draws each frame through the same
@@ -337,12 +336,11 @@ nonisolated final class RecordingStudioExporter: @unchecked Sendable {
         }
         let cameraFeed = try await CameraFrameFeed(
             url: configuration.cameraURL,
-            offset: configuration.cameraOffset,
-            beauty: StudioCameraBeautyFrameFilter(beauty: configuration.style.camera.beauty)
+            offset: configuration.cameraOffset
         )
 
         // Writer
-        let container = configuration.exportSettings.effectiveContainer
+        let container = configuration.exportSettings.container
         let outputURL = Self.temporaryOutputURL(container: container)
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: container.fileType)
         // Faststart puts the index ahead of the media so a shared link plays
@@ -623,7 +621,7 @@ nonisolated final class RecordingStudioExporter: @unchecked Sendable {
             guard let decodedBuffer = currentBuffer ?? pending?.buffer else { break }
             // Pixelated regions belong to the recorded picture, so they are
             // filtered in before the frame is laid out on the canvas.
-            let sourceBuffer = redactionFilter?.apply(to: decodedBuffer, atSourceTime: sourceTime) ?? decodedBuffer
+            let sourceBuffer = try redactionFilter?.apply(to: decodedBuffer, atSourceTime: sourceTime) ?? decodedBuffer
 
             if cachedPool == nil { cachedPool = adaptor.pixelBufferPool }
             guard let pool = cachedPool else {
@@ -739,15 +737,12 @@ nonisolated private final class CameraFrameFeed: @unchecked Sendable {
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
     private let offset: TimeInterval
-    /// Touches up each frame once, as it becomes the current one.
-    private let beauty: StudioCameraBeautyFrameFilter?
     private var currentFrame: (buffer: CVPixelBuffer, time: TimeInterval)?
-    private var isCurrentTouchedUp = false
     /// Decoded frames after the current one, oldest first.
     private var ahead: [(buffer: CVPixelBuffer, time: TimeInterval)] = []
     private var isFinished = false
 
-    init?(url: URL?, offset: TimeInterval, beauty: StudioCameraBeautyFrameFilter? = nil) async throws {
+    init?(url: URL?, offset: TimeInterval) async throws {
         guard let url else { return nil }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -773,7 +768,6 @@ nonisolated private final class CameraFrameFeed: @unchecked Sendable {
         self.reader = reader
         self.output = output
         self.offset = offset
-        self.beauty = beauty
     }
 
     /// `time` is the frame's own time on the screen's clock.
@@ -785,16 +779,10 @@ nonisolated private final class CameraFrameFeed: @unchecked Sendable {
                 // its first frame from t=0 beats the bubble popping in late.
                 guard next.time <= screenTime || currentFrame == nil else { break }
                 currentFrame = next
-                isCurrentTouchedUp = false
                 ahead.removeFirst()
             } else if !decodeNext() {
                 break
             }
-        }
-        // Only the frame shown is touched up, not those skipped past.
-        if let beauty, let frame = currentFrame, !isCurrentTouchedUp {
-            currentFrame = (beauty.apply(to: frame.buffer, time: frame.time), frame.time)
-            isCurrentTouchedUp = true
         }
         return currentFrame
     }
@@ -932,10 +920,6 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
     private(set) var reusedScreenFrameCount = 0
     private let composedFrameCache = StudioComposedFrameCache<ComposedFrameState>()
     private(set) var reusedComposedFrameCount = 0
-    private let bypassFrameCache = ProcessInfo.processInfo.environment["SCREENME_EXPORT_BYPASS_FRAME_CACHE"] == "1"
-    private let bypassScreenCache = ProcessInfo.processInfo.environment["SCREENME_EXPORT_BYPASS_SCREEN_CACHE"] == "1"
-    // Developer comparison switch; export settings and saved projects do not change.
-    private let forceCoreGraphics = ProcessInfo.processInfo.environment["SCREENME_EXPORT_RENDERER"] == "cpu"
 
     init(
         canvasSize: CGSize,
@@ -1114,7 +1098,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
         layout: RecordingStudioLayout, settled: SettledLayout?, sampleRects: [CGRect],
         editorTime: TimeInterval, sourceTime: TimeInterval
     ) -> ComposedFrameState? {
-        guard !bypassFrameCache, settled != nil, sampleRects.count <= 1 else { return nil }
+        guard settled != nil, sampleRects.count <= 1 else { return nil }
         // Text animates on its own clock, so a frame showing any is drawn
         // fresh rather than matched against the last one.
         guard !textOverlays.contains(where: { $0.isActive(atSourceTime: sourceTime) }),
@@ -1197,13 +1181,13 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
               let destination = destinationBuffer else {
             throw RecordingStudioExporter.ExportError.writerFailed(nil)
         }
-        let plansRestore = !bypassScreenCache && sampleCount == 1
+        let plansRestore = sampleCount == 1
             && plannedCacheKey.map {
                 $0.source === screenFrame && $0.rect == sampleRects[0] && $0.layout == settled
             } == true
         // Cache only a settled layer that can be reused on the next tick.
         // Moving frames and continuously changing video avoid the extra copy.
-        let shouldCacheScreen = !bypassScreenCache && sourceRepeatsOnNextFrame && sampleCount == 1
+        let shouldCacheScreen = sourceRepeatsOnNextFrame && sampleCount == 1
             && settled != nil
             && self.frameLayout(at: editorTime + timing.frameInterval).settled == settled
             && sampleRects[0] == screenDrawRect(at: editorTime + timing.frameInterval)
@@ -1525,7 +1509,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
         layout: RecordingStudioLayout,
         into destination: CVPixelBuffer
     ) -> StudioMetalScreenRenderer.Submission? {
-        guard !sampleRects.isEmpty, !forceCoreGraphics, !metalFailed, !morphRendererFailed,
+        guard !sampleRects.isEmpty, !metalFailed, !morphRendererFailed,
               StudioMetalScreenRenderer.shouldAccelerate(screenFrame: screenFrame, sampleRects: sampleRects)
         else { return nil }
         if morphRenderer == nil {
@@ -1671,7 +1655,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
     private func renderMorphingCamera(
         _ cameraFrame: CVPixelBuffer, editorTime: TimeInterval, into destination: CVPixelBuffer
     ) -> Bool {
-        guard !forceCoreGraphics, !morphCameraRendererFailed else { return false }
+        guard !morphCameraRendererFailed else { return false }
         if morphCameraRenderer == nil { morphCameraRenderer = StudioMorphCameraRenderer() }
         guard let renderer = morphCameraRenderer else {
             morphCameraRendererFailed = true
@@ -1725,7 +1709,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
         _ cameraFrame: CVPixelBuffer, cameraTime: TimeInterval, editorTime: TimeInterval,
         into destination: CVPixelBuffer
     ) -> Bool {
-        guard !forceCoreGraphics, !morphCameraRendererFailed else { return false }
+        guard !morphCameraRendererFailed else { return false }
         let waitStart = CFAbsoluteTimeGetCurrent()
         let matte = cutoutMattes?.matte(at: cameraTime)
             ?? fallbackMattes?.matte(for: cameraFrame, time: cameraTime)
@@ -1800,7 +1784,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
         into destination: CVPixelBuffer
     ) -> StudioMetalScreenRenderer.Submission? {
         // Morph frames move the card clip every frame; Core Graphics draws them.
-        guard let settled, !sampleRects.isEmpty, !forceCoreGraphics, !metalFailed,
+        guard let settled, !sampleRects.isEmpty, !metalFailed,
               StudioMetalScreenRenderer.shouldAccelerate(screenFrame: screenFrame, sampleRects: sampleRects)
         else { return nil }
         let resources = resources(for: settled, layout: layout)
@@ -1878,9 +1862,7 @@ nonisolated private final class StudioFrameCompositor: @unchecked Sendable {
 
     private func cameraScaler(for resources: LayoutResources) -> StudioCameraBubbleScaler? {
         if let cached = resources.cameraScaler { return cached }
-        let scaler = forceCoreGraphics
-            ? nil
-            : StudioCameraBubbleScaler(size: bubbleContentRect(for: resources.layout).size, colorSpace: colorSpace)
+        let scaler = StudioCameraBubbleScaler(size: bubbleContentRect(for: resources.layout).size, colorSpace: colorSpace)
         resources.cameraScaler = .some(scaler)
         return scaler
     }

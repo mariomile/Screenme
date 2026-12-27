@@ -1,8 +1,7 @@
 //
-//  ClassicStudioTimelineDock.swift
-//  Screendrop
+//  StudioTimelineDock.swift
 //
-//  The timeline of the classic Studio layout, with its toolbar above it. The
+//  The timeline, with its toolbar above it. The
 //  lanes, ruler and playhead come from `RecordingStudioTimelineDock.swift`.
 //
 
@@ -10,7 +9,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ClassicStudioTimelineDock: View {
+struct StudioTimelineDock: View {
     @Bindable var model: RecordingStudioModel
 
     /// Horizontal scale of the lanes, as a multiplier over "the whole
@@ -155,8 +154,8 @@ struct ClassicStudioTimelineDock: View {
 
     /// Every track with the gap after it, and the room under the last.
     private var scrollingLanesHeight: CGFloat {
-        tracks.reduce(ClassicStudioTimelineMetrics.scrollerGutter) {
-            $0 + height(of: $1) + ClassicStudioTimelineMetrics.trackSpacing
+        tracks.reduce(StudioTimelineMetrics.scrollerGutter) {
+            $0 + height(of: $1) + StudioTimelineMetrics.trackSpacing
         }
     }
 
@@ -250,7 +249,7 @@ struct ClassicStudioTimelineDock: View {
     /// A track's height: its rows, a hairline apart.
     private func height(of track: StudioTrack) -> CGFloat {
         let rows = CGFloat(rowCount(of: track))
-        return rows * track.classicHeight + (rows - 1) * ClassicStudioTimelineMetrics.rowSpacing
+        return rows * track.height + (rows - 1) * StudioTimelineMetrics.rowSpacing
     }
 
     /// The height the tracks get: what the dock was dragged to, never more
@@ -258,7 +257,7 @@ struct ClassicStudioTimelineDock: View {
     private var visibleTracksHeight: CGFloat {
         let full = fullTracksHeight
         guard storedTracksHeight > 0 else { return full }
-        return min(full, max(ClassicStudioTimelineMetrics.minimumTracksHeight, CGFloat(storedTracksHeight)))
+        return min(full, max(StudioTimelineMetrics.minimumTracksHeight, CGFloat(storedTracksHeight)))
     }
 
     /// The dock's top edge trades height between the preview and the
@@ -275,7 +274,7 @@ struct ClassicStudioTimelineDock: View {
                         let base = resizeBase ?? visibleTracksHeight
                         if resizeBase == nil { resizeBase = base }
                         let full = fullTracksHeight
-                        let height = min(full, max(ClassicStudioTimelineMetrics.minimumTracksHeight, base - value.translation.height))
+                        let height = min(full, max(StudioTimelineMetrics.minimumTracksHeight, base - value.translation.height))
                         // Dragged all the way open means "every track", so a
                         // track that appears later still shows.
                         storedTracksHeight = height >= full - 0.5 ? 0 : Double(height)
@@ -295,9 +294,9 @@ struct ClassicStudioTimelineDock: View {
         var top: CGFloat = 0
         for track in tracks {
             if track == .clips { break }
-            top += self.height(of: track) + ClassicStudioTimelineMetrics.trackSpacing
+            top += self.height(of: track) + StudioTimelineMetrics.trackSpacing
         }
-        let bottom = top + StudioTrack.clips.classicHeight
+        let bottom = top + StudioTrack.clips.height
         if scrollY > top {
             scrollY = top
             verticalScrollPosition.scrollTo(y: top)
@@ -332,7 +331,7 @@ struct ClassicStudioTimelineDock: View {
     private var editCluster: some View {
         GlassEffectContainer(spacing: GlassMetrics.containerSpacing) {
             HStack(spacing: GlassMetrics.gap) {
-                ClassicStudioBladeButton(model: model)
+                StudioBladeButton(model: model)
                     .glassEffectID("split", in: glass)
 
                 addTools
@@ -401,13 +400,11 @@ struct ClassicStudioTimelineDock: View {
             addTool(
                 "Media",
                 systemImage: "photo.badge.plus",
-                help: model.mediaDirectoryURL == nil
-                    ? "Save this recording as a project to add images and audio"
-                    : "Add Images, GIFs or Audio at Playhead"
+                help: "Add Images, GIFs or Audio at Playhead"
             ) {
                 pickMedia()
             }
-            .disabled(!model.canImportMedia)
+            .disabled(!model.isLoaded)
             .glassEffectID("media", in: glass)
         }
     }
@@ -439,7 +436,7 @@ struct ClassicStudioTimelineDock: View {
     /// replace so the glass itself never jumps.
     private var transport: some View {
         HStack(spacing: 12) {
-            ClassicStudioTimecodeField(model: model)
+            StudioTimecodeField(model: model)
                 .frame(width: 58, alignment: .trailing)
 
             GlassEffectContainer(spacing: GlassMetrics.containerSpacing) {
@@ -556,10 +553,10 @@ struct ClassicStudioTimelineDock: View {
     private var trackGutter: some View {
         VStack(spacing: 0) {
             Color.clear
-                .frame(height: ClassicStudioTimelineMetrics.headerHeight + ClassicStudioTimelineMetrics.trackSpacing)
+                .frame(height: StudioTimelineMetrics.headerHeight + StudioTimelineMetrics.trackSpacing)
             // The glyphs ride the tracks' vertical scroll, so each stays
             // beside its row in a short timeline.
-            VStack(spacing: ClassicStudioTimelineMetrics.trackSpacing) {
+            VStack(spacing: StudioTimelineMetrics.trackSpacing) {
                 ForEach(tracks) { track in
                     if case .audio(let lane) = track {
                         audioLaneGlyph(lane: lane, track: track)
@@ -569,14 +566,14 @@ struct ClassicStudioTimelineDock: View {
                     } else {
                         // A track spread over rows keeps its glyph beside
                         // the first.
-                        Image(systemName: track.classicSystemImage)
+                        Image(systemName: track.systemImage)
                             .font(.system(size: 11.5, weight: .regular))
                             .foregroundStyle(Palette.secondaryLabel)
                             .frame(maxWidth: .infinity)
-                            .frame(height: track.classicHeight)
+                            .frame(height: track.height)
                             .contentShape(Rectangle())
-                            .help(track.classicTitle)
-                            .accessibilityLabel(track.classicTitle)
+                            .help(track.title)
+                            .accessibilityLabel(track.title)
                             .frame(height: height(of: track), alignment: .top)
                     }
                 }
@@ -585,7 +582,7 @@ struct ClassicStudioTimelineDock: View {
             .frame(height: visibleTracksHeight, alignment: .top)
             .clipped()
         }
-        .frame(width: ClassicStudioTimelineMetrics.gutterWidth)
+        .frame(width: StudioTimelineMetrics.gutterWidth)
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(Palette.hairline)
@@ -608,11 +605,11 @@ struct ClassicStudioTimelineDock: View {
             }
             setOpen(!isOpen, track)
         } label: {
-            Image(systemName: track.classicSystemImage)
+            Image(systemName: track.systemImage)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(Palette.secondaryLabel)
                 .frame(maxWidth: .infinity)
-                .frame(height: track.classicHeight)
+                .frame(height: track.height)
                 .overlay(alignment: .trailing) {
                     Image(systemName: isOpen ? "chevron.up" : "chevron.down")
                         .font(.system(size: 7, weight: .bold))
@@ -622,8 +619,8 @@ struct ClassicStudioTimelineDock: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(isOpen ? "\(track.classicTitle). Click to tuck overlapping blocks into one row." : "\(track.classicTitle). Click to show all \(rows) rows.")
-        .accessibilityLabel(isOpen ? "Tuck \(track.classicTitle)" : "Show all \(track.classicTitle)")
+        .help(isOpen ? "\(track.title). Click to tuck overlapping blocks into one row." : "\(track.title). Click to show all \(rows) rows.")
+        .accessibilityLabel(isOpen ? "Tuck \(track.title)" : "Show all \(track.title)")
     }
 
     private func selectedID(on track: StudioTrack) -> UUID? {
@@ -660,17 +657,17 @@ struct ClassicStudioTimelineDock: View {
                 model.setAudioLaneMuted(!isMuted, lane: lane)
             }
         } label: {
-            Image(systemName: isSoloed ? "headphones" : isMuted ? "speaker.slash" : track.classicSystemImage)
+            Image(systemName: isSoloed ? "headphones" : isMuted ? "speaker.slash" : track.systemImage)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(isSoloed ? Palette.highlight : Palette.secondaryLabel)
                 .frame(maxWidth: .infinity)
-                .frame(height: track.classicHeight)
+                .frame(height: track.height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!model.audioClips.contains { $0.lane == lane })
-        .help("\(track.classicTitle). Click to mute the lane, ⌥-click to hear it alone.")
-        .accessibilityLabel(track.classicTitle)
+        .help("\(track.title). Click to mute the lane, ⌥-click to hear it alone.")
+        .accessibilityLabel(track.title)
     }
 
     private var lanes: some View {
@@ -683,12 +680,12 @@ struct ClassicStudioTimelineDock: View {
                 zoom: zoom
             )
 
-            VStack(spacing: ClassicStudioTimelineMetrics.trackSpacing) {
+            VStack(spacing: StudioTimelineMetrics.trackSpacing) {
                 // Clicking or dragging along the ruler, or the strip above
                 // it, moves the playhead there.
                 VStack(spacing: 0) {
                     Color.clear
-                        .frame(height: ClassicStudioTimelineMetrics.playheadLaneHeight)
+                        .frame(height: StudioTimelineMetrics.playheadLaneHeight)
 
                     StudioTimelineRuler(
                         duration: model.duration,
@@ -699,7 +696,7 @@ struct ClassicStudioTimelineDock: View {
                         range: model.rangeSelection,
                         markers: model.markerEditorTimes.map(\.time)
                     )
-                    .frame(height: ClassicStudioTimelineMetrics.rulerHeight)
+                    .frame(height: StudioTimelineMetrics.rulerHeight)
                 }
                 .contentShape(Rectangle())
                 .gesture(rulerGesture(scale: scale, scrollX: scrollX))
@@ -787,7 +784,7 @@ struct ClassicStudioTimelineDock: View {
             // go; while they're dragged over, the track each kind will land
             // on lights up with a mark at the drop point.
             .onDrop(of: [.fileURL], delegate: StudioMediaDropDelegate(
-                canDrop: model.canImportMedia,
+                canDrop: model.isLoaded,
                 time: { scale.time(forX: $0.x + scrollX) },
                 onPreview: { preview in
                     if preview != mediaDrop { mediaDrop = preview }
@@ -797,7 +794,7 @@ struct ClassicStudioTimelineDock: View {
                 }
             ))
         }
-        .frame(height: ClassicStudioTimelineMetrics.headerHeight + ClassicStudioTimelineMetrics.trackSpacing + visibleTracksHeight)
+        .frame(height: StudioTimelineMetrics.headerHeight + StudioTimelineMetrics.trackSpacing + visibleTracksHeight)
         .alert(
             "Some files weren't added",
             isPresented: Binding(
@@ -866,37 +863,37 @@ struct ClassicStudioTimelineDock: View {
     /// oversized layer, while an AppKit view only ever draws its visible rect.
     private func scrollingLanes(scale: StudioTimelineScale) -> some View {
         ZStack(alignment: .topLeading) {
-            VStack(spacing: ClassicStudioTimelineMetrics.trackSpacing) {
+            VStack(spacing: StudioTimelineMetrics.trackSpacing) {
                 ForEach(tracks) { track in
                     let isDropTarget = mediaDrop?.tracks.contains(track) == true
                     // One ground per row, a hairline apart, so the rows of
                     // a track read as one group.
-                    VStack(spacing: ClassicStudioTimelineMetrics.rowSpacing) {
+                    VStack(spacing: StudioTimelineMetrics.rowSpacing) {
                         ForEach(0..<rowCount(of: track), id: \.self) { row in
-                            ClassicStudioTrackGround(
+                            StudioTrackGround(
                                 hint: row > 0 ? nil : isDropTarget ? dropHint(for: track) : hint(for: track),
                                 dropX: isDropTarget ? mediaDrop.map { scale.x(for: $0.time) - scrollX } : nil,
                                 trackID: track.id,
                                 skim: skim
                             )
-                            .frame(height: track.classicHeight)
+                            .frame(height: track.height)
                         }
                     }
                     .frame(height: height(of: track))
                 }
                 Color.clear
-                    .frame(height: ClassicStudioTimelineMetrics.scrollerGutter)
+                    .frame(height: StudioTimelineMetrics.scrollerGutter)
             }
 
             ScrollView(.horizontal) {
-                VStack(spacing: ClassicStudioTimelineMetrics.trackSpacing) {
+                VStack(spacing: StudioTimelineMetrics.trackSpacing) {
                     ForEach(tracks) { track in
                         laneContent(for: track, scale: scale)
                             .frame(width: scale.contentWidth, height: height(of: track), alignment: .top)
                     }
 
                     Color.clear
-                        .frame(height: ClassicStudioTimelineMetrics.scrollerGutter)
+                        .frame(height: StudioTimelineMetrics.scrollerGutter)
                 }
             }
             .scrollPosition($scrollPosition)
@@ -925,7 +922,7 @@ struct ClassicStudioTimelineDock: View {
             clipLane
                 .padding(.horizontal, StudioTimelineScale.edgeInset)
         case .zooms:
-            ClassicStudioZoomLane(
+            StudioZoomLane(
                 model: model,
                 scale: scale,
                 visibleRange: scale.visibleRange(scrollX: scrollX),
@@ -938,7 +935,7 @@ struct ClassicStudioTimelineDock: View {
                 visibleRange: scale.visibleRange(scrollX: scrollX)
             )
         case .words:
-            ClassicStudioWordLane(
+            StudioWordLane(
                 model: model,
                 scale: scale,
                 visibleRange: scale.visibleRange(scrollX: scrollX)
@@ -946,7 +943,7 @@ struct ClassicStudioTimelineDock: View {
         case .text:
             let rows = textRows
             let isTucked = !textRowsOpen && rows.count > 1
-            VStack(spacing: ClassicStudioTimelineMetrics.rowSpacing) {
+            VStack(spacing: StudioTimelineMetrics.rowSpacing) {
                 ForEach(0..<(isTucked ? 1 : rows.count), id: \.self) { row in
                     StudioTextLane(
                         model: model,
@@ -963,7 +960,7 @@ struct ClassicStudioTimelineDock: View {
         case .overlay:
             let rows = effectRows
             let isTucked = !effectRowsOpen && rows.count > 1
-            VStack(spacing: ClassicStudioTimelineMetrics.rowSpacing) {
+            VStack(spacing: StudioTimelineMetrics.rowSpacing) {
                 ForEach(0..<(isTucked ? 1 : rows.count), id: \.self) { row in
                     StudioRedactionLane(
                         model: model,
@@ -1002,12 +999,12 @@ struct ClassicStudioTimelineDock: View {
     /// The track under a point in the lanes' own space (the ruler on top,
     /// then the tracks, scrolled by `scrollY`).
     private func track(atY y: CGFloat) -> StudioTrack? {
-        var top = ClassicStudioTimelineMetrics.headerHeight + ClassicStudioTimelineMetrics.trackSpacing - scrollY
-        guard y >= ClassicStudioTimelineMetrics.headerHeight else { return nil }
+        var top = StudioTimelineMetrics.headerHeight + StudioTimelineMetrics.trackSpacing - scrollY
+        guard y >= StudioTimelineMetrics.headerHeight else { return nil }
         for track in tracks {
             let trackHeight = height(of: track)
             if y >= top, y < top + trackHeight { return track }
-            top += trackHeight + ClassicStudioTimelineMetrics.trackSpacing
+            top += trackHeight + StudioTimelineMetrics.trackSpacing
         }
         return nil
     }
@@ -1082,7 +1079,7 @@ struct ClassicStudioTimelineDock: View {
             onSetSpeed: { clipID, speed in
                 model.setClipSpeed(speed, forClipID: clipID)
             },
-            title: model.projectDisplayName,
+            title: model.title,
             onScrubbing: { isScrubbing = $0 },
             // Rarely needed, so it waits in the clips' own menu rather
             // than taking a place in the tool row.
@@ -1233,44 +1230,9 @@ struct ClassicStudioTimelineDock: View {
     }
 }
 
-private enum ClassicStudioTimelineMetrics {
-    /// Between one track and the next, as in the web editor.
-    static let trackSpacing: CGFloat = 4
-    static let gutterWidth: CGFloat = 40
-    static let playheadLaneHeight: CGFloat = 18
-    static let rulerHeight: CGFloat = 20
-    /// The playhead's lane and the ruler, above the first track.
-    static let headerHeight = playheadLaneHeight + rulerHeight
-    /// Room under the last track - with the gap after it, about what the
-    /// web editor leaves - which the gutter's line runs through and the
-    /// horizontal scroller uses while scrolling.
-    static let scrollerGutter: CGFloat = 6
-    /// The shortest the tracks get when the dock is dragged down: the clips
-    /// and the space around them.
-    static let minimumTracksHeight: CGFloat = 64
-    /// Between the rows of one track: a hairline, so they read as one
-    /// track and not as tracks of their own.
-    static let rowSpacing: CGFloat = 1
-}
-
-/// What the classic timeline draws differently from the new one.
-private extension StudioTrack {
-    var classicHeight: CGFloat {
-        switch self {
-        case .words: 24
-        case .zooms: 30
-        default: height
-        }
-    }
-
-    var classicSystemImage: String { self == .zooms ? "viewfinder" : systemImage }
-
-    var classicTitle: String { self == .zooms ? "Zooms" : title }
-}
-
 /// The transport's current time. A click turns it into a field: type a
 /// time (`12`, `1:05`, `1:05.5`) and Return goes there; Escape leaves it.
-private struct ClassicStudioTimecodeField: View {
+private struct StudioTimecodeField: View {
     @Bindable var model: RecordingStudioModel
     @State private var isEditing = false
     @State private var text = ""
@@ -1326,7 +1288,7 @@ private struct ClassicStudioTimecodeField: View {
 /// The scissors. Whether there is anything to cut depends on exactly where
 /// the playhead is, so it is its own view: the playhead moving redraws one
 /// button rather than the tool row.
-private struct ClassicStudioBladeButton: View {
+private struct StudioBladeButton: View {
     let model: RecordingStudioModel
 
     var body: some View {
@@ -1357,7 +1319,7 @@ private struct ClassicStudioBladeButton: View {
 /// viewport while the track's blocks scroll over it, so the row reads as a
 /// fixed track no matter how far the timeline is zoomed. An empty track
 /// names what it is for at its leading edge.
-private struct ClassicStudioTrackGround: View {
+private struct StudioTrackGround: View {
     let hint: String?
     /// Where dragged files would land, in viewport points; set only on the
     /// tracks they'll land on.
@@ -1408,7 +1370,7 @@ private struct ClassicStudioTrackGround: View {
 /// themselves are edited in the Script. One Canvas, since a long talk is
 /// thousands of words, far too many for a view each; a word whose label
 /// would run into the last one shows only its bar until zoomed in.
-private struct ClassicStudioWordLane: View {
+private struct StudioWordLane: View {
     @Bindable var model: RecordingStudioModel
     let scale: StudioTimelineScale
     let visibleRange: ClosedRange<TimeInterval>
@@ -1454,7 +1416,7 @@ private struct ClassicStudioWordLane: View {
     }
 }
 
-private struct ClassicStudioZoomLane: View {
+private struct StudioZoomLane: View {
     @Bindable var model: RecordingStudioModel
     let scale: StudioTimelineScale
     let visibleRange: ClosedRange<TimeInterval>
@@ -1468,7 +1430,7 @@ private struct ClassicStudioZoomLane: View {
             blocks: visibleBlocks(of: blocks),
             selectedID: model.selectedCueID,
             scale: scale,
-            height: StudioTrack.zooms.classicHeight,
+            height: StudioTrack.zooms.height,
             overlap: .forbidden(spans: blocks.map {
                 StudioLaneSpan(id: $0.id, editorStart: $0.editorStart, editorEnd: $0.editorEnd)
             }),
@@ -1509,7 +1471,7 @@ private struct ClassicStudioZoomLane: View {
                     .frame(width: 3, height: 3)
                     .offset(
                         x: scale.x(for: pressTime) - 1.5,
-                        y: StudioTrack.zooms.classicHeight - StudioBlockMetrics.inset - 3
+                        y: StudioTrack.zooms.height - StudioBlockMetrics.inset - 3
                     )
             }
         }

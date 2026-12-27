@@ -1,6 +1,5 @@
 //
 //  RecordingStudioMotionTimeline.swift
-//  Screendrop
 //
 //  One edited-time motion track for the screen rectangle, its clipping card,
 //  and the camera. Resolve destination geometry first, then integrate it;

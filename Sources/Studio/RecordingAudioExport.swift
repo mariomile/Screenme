@@ -1,12 +1,11 @@
 //
 //  RecordingAudioExport.swift
-//  Screendrop
 //
 //  Audio-only export and audio replacement for Studio projects. Together
 //  they close the loop around speech-cleanup tools that offer no API
 //  (Adobe Podcast Enhance and friends): export the edited soundtrack, run
 //  it through the tool, drop the cleaned file back in, and re-export the
-//  video - without leaving Screendrop for ffmpeg and a second app.
+//  video - without leaving the app for ffmpeg and a second app.
 //
 //  The exported audio is the finished cut's soundtrack, so whatever comes
 //  back lines up with that cut. Studio remembers that alignment

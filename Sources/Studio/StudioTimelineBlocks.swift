@@ -1,6 +1,5 @@
 //
 //  StudioTimelineBlocks.swift
-//  Screendrop
 //
 //  The blocks on the Studio timeline's tracks - zooms, camera layouts, text,
 //  images and effects, audio - and the one interaction engine they share.
@@ -700,7 +699,7 @@ where Item.ID == UUID {
 
         // Empty track lets go of the selection, like clicking empty canvas,
         // and scrubs.
-        pressDeselected = model.focusedItem != nil || model.rangeSelection != nil
+        pressDeselected = model.hasTimelineSelection || model.rangeSelection != nil
         model.clearTimelineSelection()
         let time = scale.time(forX: x)
         model.seek(to: time)

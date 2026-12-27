@@ -1,6 +1,5 @@
 //
 //  AnnotationCropModels.swift
-//  Screendrop
 //
 //  Geometry and presets for the crop tool. The engine works in the source's
 //  pixel space (top-left origin, y-down), so aspect ratios are exact and a

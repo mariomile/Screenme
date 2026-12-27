@@ -1,6 +1,5 @@
 //
 //  StudioCameraMatteCache.swift
-//  Screendrop
 //
 //  A cutout's mattes for the whole camera recording, made once in the
 //  background while the project is open, so an export reads them instead

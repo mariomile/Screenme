@@ -1,6 +1,5 @@
 //
 //  StudioScriptPane.swift
-//  Screendrop
 //
 //  The narration as a document beside the preview: read it, fix what the
 //  transcriber misheard, and cut the video by cutting its words. One text
@@ -179,17 +178,6 @@ struct StudioScriptPane: View {
         default:
             if model.hasTranscriptWords {
                 editor
-            } else if model.hasSubtitles {
-                placeholder {
-                    InspectorHint("This transcript predates editing by text. Transcribe again to edit the video from its script.")
-                        .multilineTextAlignment(.center)
-                    if model.canTranscribe {
-                        InspectorActionButton("Transcribe Again", systemImage: "waveform") {
-                            model.transcribe()
-                        }
-                        .frame(width: 180)
-                    }
-                }
             } else if model.canTranscribe {
                 placeholder {
                     Image(systemName: "text.quote")

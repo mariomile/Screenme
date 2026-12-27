@@ -1,6 +1,5 @@
 //
 //  RecordingClipTimelineView.swift
-//  Screendrop
 //
 //  Compact, segment-aware Studio video lane. The AppKit control gives mouse
 //  tracking, contextual split locations, cursor control, and edge trimming

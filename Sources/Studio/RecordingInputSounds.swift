@@ -1,6 +1,5 @@
 //
 //  RecordingInputSounds.swift
-//  Screendrop
 //
 //  Typing and click sounds laid under a recording, rebuilt from the input
 //  sidecar on the edited clock so they follow every cut.
@@ -126,32 +125,6 @@ nonisolated struct RecordingInputSoundSettings: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey {
-        case typing, clicks, keyboard, mouse, volume
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        typing = (try? container.decodeIfPresent(Bool.self, forKey: .typing)) ?? false
-        clicks = (try? container.decodeIfPresent(Bool.self, forKey: .clicks)) ?? false
-        // A sound a later version adds falls back rather than failing the
-        // whole project.
-        keyboard = (try? container.decodeIfPresent(String.self, forKey: .keyboard))
-            .flatMap { $0.flatMap(RecordingKeyboardSound.init(rawValue:)) } ?? .thock
-        mouse = (try? container.decodeIfPresent(String.self, forKey: .mouse))
-            .flatMap { $0.flatMap(RecordingMouseSound.init(rawValue:)) } ?? .office
-        let level = (try? container.decodeIfPresent(Double.self, forKey: .volume)) ?? 0.8
-        volume = level.isFinite ? min(max(level, Self.volumeRange.lowerBound), Self.volumeRange.upperBound) : 0.8
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(typing, forKey: .typing)
-        try container.encode(clicks, forKey: .clicks)
-        try container.encode(keyboard.rawValue, forKey: .keyboard)
-        try container.encode(mouse.rawValue, forKey: .mouse)
-        try container.encode(volume, forKey: .volume)
-    }
 }
 
 // MARK: - Recipe

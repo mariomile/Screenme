@@ -1,17 +1,9 @@
 //
 //  RecordingStudioTimelineDock.swift
-//  Screendrop
 //
-//  The Studio timeline, under the glass tool row it hosts. Three things are
-//  always there: the camera line, the film, and the words said over it. Text,
-//  effects, camera layouts and audio get a track of their own once there is
-//  something on it, so an edit that doesn't use them never makes room for
-//  them. Below the row nothing is glass: it is content, on the window's
-//  flat ground.
-//
-//  Cutting is one gesture. A drag across the film or the words, or a click
-//  on a phrase or a pause, marks a stretch, and the Cut button over it takes
-//  it out; the seam it leaves brings it back (`StudioFilmOverlays`).
+//  What the timeline is made of: the tracks and their scale, the ruler, the
+//  playhead, and the lanes for layouts, text, effects, pixelated regions and
+//  audio. `StudioTimelineDock` puts them together.
 //
 //  Every edit also has a key that works anywhere in the window
 //  (`StudioKeyCommands`).
@@ -21,12 +13,10 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum StudioTimelineMetrics {
+enum StudioTimelineMetrics {
     /// Between one track and the next, as in the web editor.
     static let trackSpacing: CGFloat = 4
     static let gutterWidth: CGFloat = 40
-    /// Between the tracks and the window's edge, so their round ends show.
-    static let trailingMargin: CGFloat = 12
     static let playheadLaneHeight: CGFloat = 18
     static let rulerHeight: CGFloat = 20
     /// The playhead's lane and the ruler, above the first track.
@@ -109,31 +99,14 @@ enum StudioTrack: Hashable, Identifiable {
 
     static let audioHeight: CGFloat = 36
 
-    /// The room under the track. The camera line runs along the film's own
-    /// top edge, so the two are one track with nothing between them.
-    var gapBelow: CGFloat {
-        self == .zooms ? 0 : StudioTimelineMetrics.trackSpacing
-    }
-
-    /// The camera line and the film share one ground: its top half and its
-    /// bottom half.
-    var groundCorners: RectangleCornerRadii {
-        let radius = Radius.field
-        return switch self {
-        case .zooms: RectangleCornerRadii(topLeading: radius, topTrailing: radius)
-        case .clips: RectangleCornerRadii(bottomLeading: radius, bottomTrailing: radius)
-        default: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius)
-        }
-    }
-
     /// One row's height. Text and effects grow a row for each layer of
     /// blocks that overlap; the dock's `height(of:)` is the whole track.
     var height: CGFloat {
         switch self {
         case .clips: 60
-        case .words: StudioWordLane.height
+        case .words: 24
         case .audio: Self.audioHeight
-        case .zooms: StudioCameraLineMetrics.height
+        case .zooms: 30
         case .text, .overlay, .layouts: 30
         }
     }
@@ -143,7 +116,7 @@ enum StudioTrack: Hashable, Identifiable {
         case .text: "character.textbox"
         case .overlay: "square.3.layers.3d"
         case .clips: "video"
-        case .zooms: "plus.magnifyingglass"
+        case .zooms: "viewfinder"
         case .layouts: "person.crop.rectangle"
         case .words: "text.quote"
         case .audio: "music.note"
@@ -155,7 +128,7 @@ enum StudioTrack: Hashable, Identifiable {
         case .text: "Text"
         case .overlay: "Images and Effects"
         case .clips: "Clips"
-        case .zooms: "Camera"
+        case .zooms: "Zooms"
         case .layouts: "Camera Layouts"
         case .words: "Transcript"
         case .audio(let lane): lane == 0 ? "Audio" : "Audio \(lane + 1)"

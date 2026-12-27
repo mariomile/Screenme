@@ -80,7 +80,7 @@ final class CaptureHistoryTests: PrefsSandboxTestCase {
     /// Writes `sidecar` for `capture` the way its owner does.
     private func write(_ sidecar: Sidecar, for capture: URL) throws {
         switch sidecar {
-        case .events, .source:
+        case .events:
             try Data("x".utf8).write(to: sidecar.url(for: capture))
         case .edit:
             try EditSidecar.save(EditState(cropRect: CGRect(x: 0, y: 0, width: 1, height: 1)), flattened: Data("x".utf8), to: capture)
@@ -92,7 +92,7 @@ final class CaptureHistoryTests: PrefsSandboxTestCase {
     @MainActor func testTrashAndPruneTakeEverySidecarWithTheCapture() throws {
         Prefs[Pref.historyDays] = 30
         let now = Date()
-        let cases: [(Sidecar, String)] = [(.events, "mp4"), (.edit, "png"), (.source, "mp4"), (.tracks, "mp4")]
+        let cases: [(Sidecar, String)] = [(.events, "mp4"), (.edit, "png"), (.tracks, "mp4")]
         for (sidecar, ext) in cases {
             let trashed = try file("trashed.\(ext)", in: captures)
             let expired = try file("expired.\(ext)", in: captures)

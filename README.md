@@ -12,7 +12,7 @@ A lightweight, native macOS capture tool. Capture, drop it where it goes, move o
 - **Repeat capture**: in the All-in-One bar (`R` or the Repeat tile), turn on Repeat and pick Area. The picker stays open after each shot and keeps the selection: `Return` shoots the same area again, the arrows adjust it, a new drag picks another, `Esc` closes. Each shot goes through the normal after-capture actions. Repeat is for the next Area capture only, and the screen is not frozen.
 - **Library**: every capture in one window, as a grid or a list. The sidebar sorts them by kind, by category (code, conversations, errors, receipts…) and by the app they came from; search looks at the text inside a capture as well as its name, app, window and date, and marks where the words are. Return renames, Space previews, the panel on the right shows the text, the details and similar captures. Captures are read on this Mac with Vision, in the background, and Apple's on-device model picks categories and titles when it is available; without it, simple rules pick the category.
 - **Record area or window** (`⇧⌘5`, press again or click the red menu bar icon to stop): MP4 at 30 fps, with a native trim bar and GIF export from Quick Access. A recording cut off by a crash, or by a full disk, comes back in the Library the next time Screenme opens.
-- **Video editor polish**: put a recording on a gradient, color, wallpaper or image background with padding, rounded corners, shadow and an aspect ratio (16:9, 9:16, 1:1, 4:3); Auto zoom in on your clicks, following the cursor, or add zooms by hand on the timeline; speed the clip up to 3x; export H.264 or HEVC, or a GIF with its own width and frame rate. With Settings > Recording > Smooth cursor, videos are filmed without the cursor and the editor draws a smooth one with click highlights, resizable, and hidden when idle if you like. One GPU pass: a 30 s 1080p export takes about 4 seconds on an Apple Silicon Mac, and the preview is the export.
+- **Video editor**: every recording opens as a project with the screen, the cursor and the camera apart, so all of them can still change. Cut, reorder and speed up clips; zoom in on your clicks or by hand; restyle, smooth or hide the cursor; place the camera or remove its background; put the recording on a background with padding, corners and shadow; add text, images, sounds and blurred areas on the timeline, where your pins and drawings are already marked. Edits save themselves and the recording never changes. Export MP4, MOV or GIF: the result is a new capture in the Library.
 - **Capture screen** (`⇧⌘3`, or from the menu bar): the whole screen the pointer is on.
 - **Hide sensitive info when sharing** (Settings > Screenshots, off by default): Copy for AI and Share send a copy with emails, phone numbers, cards, IBANs, keys, IP addresses and faces pixelated, and `[redacted]` in the copied text. The capture file is never changed. The editor's Redact Sensitive Info covers faces too.
 - **Copy for AI** (Quick Access, the Library, pins, editor `⇧⌘C`): copies the image plus a text block for Claude, ChatGPT or Cursor: the app, window and browser page it came from, the text in it, and the notes you wrote on annotations in the editor (select an annotation, type in Note for AI). Paste into a chat for the image, or into a terminal for the text with the file path.
@@ -60,10 +60,10 @@ About 20 MB on disk (one app for Apple silicon and Intel Macs), no dependencies,
 ## Changes in this version
 
 - Capture Area opens the drawing tools on the picture and copies when you press Return, not right away. Settings > Screenshots > Draw on area captures right away turns it off.
-- The video editor's remembered choices (background, auto zoom, cursor, codec, GIF settings) reset to the defaults once.
-- A GIF recording, when it stops, uses the video editor's GIF settings: its max width and frame rate.
+- The new video editor starts from its own settings: choices made in the old one are not carried over.
+- A GIF recording is 1280 pixels wide at most, at 15 frames per second. Export a GIF from the video editor to choose.
 - `Report` folders made before this version must be made again (Report for AI on the recording) before `screenme` can read them.
-- Smooth cursor recordings made before this version keep the cursor they were saved with: the video editor cannot restyle it.
+- The Smooth cursor setting is gone: the video editor smooths the cursor of every recording. In older recordings the cursor is part of the picture.
 
 ## Build
 

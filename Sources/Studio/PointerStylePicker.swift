@@ -1,6 +1,5 @@
 //
 //  PointerStylePicker.swift
-//  Screendrop
 //
 //  The pointer picker Studio and the screenshot editor share.
 //

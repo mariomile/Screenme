@@ -1,8 +1,3 @@
-//
-//  AnnotationWallpaperPreviewCache.swift
-//  Screendrop
-//
-
 import CoreGraphics
 import Foundation
 import ImageIO

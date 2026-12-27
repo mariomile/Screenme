@@ -1,12 +1,8 @@
 //
-//  ClassicStudioWindow.swift
-//  Screendrop
+//  RecordingStudioContent.swift
 //
-//  The Studio layout from before `StudioWorkspace`: the canvas on a grey
-//  workspace, a timeline dock with its own toolbar, and the inspector in a
-//  sidebar. It is what opens unless New Studio is on in Settings >
-//  Experimental. The model, the composited picture, the lanes and the Script
-//  pane are the same ones the new layout uses.
+//  The editor's window content: the canvas on a grey workspace, the script
+//  pane beside it, a timeline dock below, and the inspector in a sidebar.
 //
 
 import AppKit
@@ -14,10 +10,9 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ClassicRecordingStudioContent: View {
+struct RecordingStudioContent: View {
     @Bindable var model: RecordingStudioModel
     @State private var isInspectorPresented = true
-    @State private var closeGuard = EditorCloseGuard()
     @AppStorage(StudioScriptPaneMetrics.openKey) private var isScriptOpen = false
     /// The remembered open state only brings the pane back for a recording
     /// that has a script. Once it's been opened (or shown) in this window it
@@ -53,13 +48,13 @@ struct ClassicRecordingStudioContent: View {
                 .onChange(of: showsScript) { _, shown in
                     if shown { keepsScriptOpen = true }
                 }
-                ClassicStudioTimelineDock(model: model)
+                StudioTimelineDock(model: model)
             }
         }
         .frame(minWidth: 980, minHeight: 720)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .inspector(isPresented: $isInspectorPresented) {
-            ClassicStudioInspector(model: model)
+            StudioInspector(model: model)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -92,10 +87,6 @@ struct ClassicRecordingStudioContent: View {
                 .disabled(!model.isLoaded || model.isCroppingVideo || model.exportState.isExporting)
                 .help("Crop the finished video canvas")
 
-                if model.isProject {
-                    saveButton
-                }
-
                 Button {
                     withAnimation(.panelIfAllowed) {
                         isInspectorPresented.toggle()
@@ -106,21 +97,8 @@ struct ClassicRecordingStudioContent: View {
                 .help(isInspectorPresented ? "Hide Inspector" : "Show Inspector")
             }
         }
-        .onAppear { model.keepsRangeThroughSelection = true }
-        .navigationTitle(windowTitle)
+        .navigationTitle(model.title)
         .navigationSubtitle(windowSubtitle)
-        .onWindowChange { window in
-            guard let window else {
-                closeGuard.detach()
-                return
-            }
-            configureCloseGuard()
-            closeGuard.attach(to: window)
-            closeGuard.refreshDocumentEdited()
-        }
-        .onChange(of: model.hasUnsavedChanges) {
-            closeGuard.refreshDocumentEdited()
-        }
         .onDeleteCommand {
             withAnimation(.morphIfAllowed) {
                 if let textID = model.selectedTextID {
@@ -140,11 +118,6 @@ struct ClassicRecordingStudioContent: View {
                 }
             }
         }
-        .onAppear {
-        }
-        .onDisappear {
-            closeGuard.detach()
-        }
     }
 
     /// The workspace with the canvas, plus the floating glass that belongs
@@ -152,7 +125,7 @@ struct ClassicRecordingStudioContent: View {
     /// the inspector that normally holds them is hidden. Either one reserves
     /// a strip under the canvas so it never covers the picture.
     private var stage: some View {
-        ClassicStudioCanvas(model: model, bottomReserve: floatsChrome ? 72 : 0)
+        StudioCanvas(model: model, bottomReserve: floatsChrome ? 72 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AnnotationEditorWorkspaceBackground(fill: InspectorControlPalette.groupedBackground))
             .overlay(alignment: .bottom) {
@@ -202,82 +175,15 @@ struct ClassicRecordingStudioContent: View {
         model.isCroppingVideo || !isInspectorPresented
     }
 
-    /// Save stays a toolbar button rather than a menu command: Studio is
-    /// reached from a menu-bar app, where the main menu isn't a reliable
-    /// place to look for ⌘S. Its glyph turns into a check when a save lands.
-    private var saveButton: some View {
-        Button {
-            model.saveProject()
-        } label: {
-            Label(
-                model.saveFlash ? "Saved" : "Save",
-                systemImage: model.saveFlash ? "checkmark" : "square.and.arrow.down"
-            )
-            .labelStyle(.iconOnly)
-            .contentTransition(.symbolEffect(.replace.downUp))
-        }
-        .keyboardShortcut("s", modifiers: .command)
-        .disabled(!model.hasUnsavedChanges && !model.saveFlash)
-        .help(model.hasUnsavedChanges ? "Save this project (⌘S)" : "All changes saved")
-        .motion(.morphQuick, value: model.saveFlash)
-    }
-
-    /// AppKit already paints the unsaved dot in the close button; the title
-    /// says it in words for anyone who reads the title bar first.
-    private var windowTitle: String {
-        let name = Self.friendlyTitle(for: model.projectDisplayName)
-        return model.hasUnsavedChanges ? "\(name) — Edited" : name
-    }
-
     /// Length of the edited cut and the source resolution.
     private var windowSubtitle: String {
         guard model.isLoaded else { return "" }
         let size = model.videoSize
         return "\(studioClock(model.duration)) · \(Int(size.width))×\(Int(size.height))"
     }
-
-    /// Built once: the title is rebuilt whenever the window redraws.
-    private static let fileNameDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HH-mm-ss"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
-
-    /// Unrenamed recordings are named `Screendrop_<timestamp>_<id>` on disk;
-    /// the title shows when it was recorded instead of the raw file name.
-    private static func friendlyTitle(for name: String) -> String {
-        let parts = name.split(separator: "_")
-        guard parts.count >= 2, parts[0] == "Screenme" else { return name }
-        guard let date = fileNameDateFormatter.date(from: String(parts[1])) else { return name }
-        return "Recording · \(date.formatted(date: .abbreviated, time: .shortened))"
-    }
-
-    private func configureCloseGuard() {
-        closeGuard.hasUnsavedChanges = { [weak model] in model?.hasUnsavedChanges ?? false }
-        closeGuard.offersDelete = { [weak model] in model?.hasNeverBeenSaved ?? false }
-        closeGuard.projectName = { [weak model] in model?.projectDisplayName ?? "this recording" }
-        closeGuard.onDecision = { [weak model] decision, done in
-            guard let model else { return }
-            switch decision {
-            case .save:
-                if model.saveProject() { done() }
-            case .discard:
-                Task {
-                    await model.discardChanges()
-                    done()
-                }
-            case .delete:
-                model.deleteProject()
-                done()
-            case .cancel:
-                break
-            }
-        }
-    }
 }
 
-private struct ClassicStudioCanvas: View {
+private struct StudioCanvas: View {
     @Bindable var model: RecordingStudioModel
     /// Height kept clear under the canvas for floating stage chrome.
     var bottomReserve: CGFloat = 0
@@ -311,8 +217,7 @@ private struct ClassicStudioCanvas: View {
                 StudioCanvasComposition(
                     model: model,
                     canvasSize: canvasSize,
-                    isEditingVideoCrop: model.isCroppingVideo,
-                    usesClassicZoomTarget: true
+                    isEditingVideoCrop: model.isCroppingVideo
                 )
                 // Clicking the picture plays or pauses, like a player.
                 // The camera bubble and zoom target keep their own drags.
@@ -420,7 +325,7 @@ private struct ClassicStudioCanvas: View {
 /// everything outside it dimmed. Fixed zooms can be dragged to re-aim them;
 /// pointer and smart zooms follow the pointer, so their target is shown at
 /// the pointer's position under the playhead and can't be moved.
-struct ClassicStudioZoomTargetOverlay: View {
+struct StudioZoomTargetOverlay: View {
     @Bindable var model: RecordingStudioModel
     let cue: ZoomCue
     let layout: RecordingStudioLayout

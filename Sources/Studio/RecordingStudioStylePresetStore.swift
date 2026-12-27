@@ -1,8 +1,3 @@
-//
-//  RecordingStudioStylePresetStore.swift
-//  Screendrop
-//
-
 import Foundation
 import Observation
 
@@ -30,9 +25,7 @@ struct RecordingStudioStylePreset: Identifiable, Codable, Equatable {
     }
 
     func matches(_ candidate: RecordingStudioStyle) -> Bool {
-        var stored = StoredRecordingStudioStyle(candidate)
-        if style.border == nil, candidate.border == .init(style: .glass) { stored.border = nil }
-        return style == stored
+        style == StoredRecordingStudioStyle(candidate)
     }
 
     var hasMissingWallpaper: Bool {
@@ -56,7 +49,6 @@ final class RecordingStudioStylePresetStore {
     private struct Library: Codable {
         var version: Int
         var presets: [RecordingStudioStylePreset]
-        var activePresetID: RecordingStudioStylePreset.ID?
     }
 
     private static let libraryKey = "recordingStudioStylePresetLibrary.v1"
@@ -65,24 +57,15 @@ final class RecordingStudioStylePresetStore {
 
     private let defaults: UserDefaults
     private(set) var presets: [RecordingStudioStylePreset]
-    private(set) var activePresetID: RecordingStudioStylePreset.ID?
-
-    var activePreset: RecordingStudioStylePreset? {
-        guard let activePresetID else { return nil }
-        return presets.first { $0.id == activePresetID && !$0.hasMissingWallpaper }
-    }
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
-        let loadedLibrary = Self.loadLibrary(from: defaults)
-        let sanitizedPresets = Self.sanitize(loadedLibrary.presets)
+        let loadedPresets = Self.loadPresets(from: defaults)
+        let sanitizedPresets = Self.sanitize(loadedPresets)
         presets = sanitizedPresets
-        activePresetID = sanitizedPresets.contains { $0.id == loadedLibrary.activePresetID }
-            ? loadedLibrary.activePresetID
-            : nil
 
-        if sanitizedPresets != loadedLibrary.presets || activePresetID != loadedLibrary.activePresetID {
+        if sanitizedPresets != loadedPresets {
             persist()
         }
     }
@@ -115,22 +98,10 @@ final class RecordingStudioStylePresetStore {
         return preset
     }
 
-    func setActivePreset(id: RecordingStudioStylePreset.ID?) {
-        guard id == nil
-            || presets.contains(where: { $0.id == id && !$0.hasMissingWallpaper }) else {
-            return
-        }
-        activePresetID = id
-        persist()
-    }
-
     @discardableResult
     func deletePreset(id: RecordingStudioStylePreset.ID) -> RecordingStudioStylePreset? {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return nil }
         let deletedPreset = presets.remove(at: index)
-        if activePresetID == id {
-            activePresetID = nil
-        }
         persist()
         return deletedPreset
     }
@@ -155,22 +126,19 @@ final class RecordingStudioStylePresetStore {
     private func persist() {
         let library = Library(
             version: 1,
-            presets: presets,
-            activePresetID: activePresetID
+            presets: presets
         )
         guard let data = try? JSONEncoder().encode(library) else { return }
         defaults.set(data, forKey: Self.libraryKey)
     }
 
-    private static func loadLibrary(
-        from defaults: UserDefaults
-    ) -> (presets: [RecordingStudioStylePreset], activePresetID: UUID?) {
+    private static func loadPresets(from defaults: UserDefaults) -> [RecordingStudioStylePreset] {
         guard let data = defaults.data(forKey: libraryKey),
               let library = try? JSONDecoder().decode(Library.self, from: data),
               library.version == 1 else {
-            return ([], nil)
+            return []
         }
-        return (library.presets, library.activePresetID)
+        return library.presets
     }
 
     private static func sanitize(

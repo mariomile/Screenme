@@ -174,6 +174,20 @@ Measured on 2026-12-27, both builds in turn on copies of the same data. Medians 
 
 Within the 10% allowed. While it records, writing the separate tracks costs more: full screen at 60 fps goes from 106 to about 230 MB and from 2.5 to 3.1 s of CPU every 10 s, and gets 51 to 57 frames a second instead of 56 to 58. At 30 fps no frame is lost.
 
+### After stage 5
+
+Measured on 2026-12-27, the same way.
+
+| | Before (stage 4) | Stage 5 |
+|---|---|---|
+| Launch, until it answers a command | 357 ms (345 to 465) | 368 ms (340 to 374) |
+| Memory after 30 s idle | 49 MB (41 to 59) | 49 MB (48 to 58) |
+| First capture | 175 ms (154 to 199) | 176 ms (171 to 184) |
+| Next captures | 107 ms (91 to 166) | 98 ms (84 to 117) |
+| Memory 30 s after four captures | 50 MB (45 to 61) | 52 MB (44 to 60) |
+
+Within the 10% allowed. With an editor open on a two minute recording with a camera, 380 to 515 MB; exporting it at full size and 60 fps takes 27 s.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.

@@ -1,6 +1,5 @@
 //
 //  RecordingStudioStyle.swift
-//  Screendrop
 //
 //  Style settings and canvas layout for the recording studio. The layout
 //  math is deterministic and shared verbatim between the live SwiftUI
@@ -23,391 +22,81 @@ struct RecordingCameraBubbleSettings: Equatable {
     var shrinksDuringZoom = true
     /// How much smaller it gets once a zoom lands, as a fraction of its size.
     var zoomShrinkAmount: CGFloat = RecordingCameraBubbleSettings.defaultZoomShrinkAmount
-    /// Face light and skin smoothing, applied to the camera's picture.
-    var beauty = StudioCameraBeauty()
 
     static let defaultZoomShrinkAmount: CGFloat = 0.1
     static let zoomShrinkAmountRange: ClosedRange<CGFloat> = 0.05...0.4
 }
 
+/// Everything the editor keeps of a recording's edits, written to `edit.json`.
 struct RecordingEditDocument: Codable, Equatable {
-    var formatVersion = 5
     var style: StoredRecordingStudioStyle
     var zoomEnabled: Bool
     var zoomCues: [ZoomCue]
-    /// Stretches shown in a layout other than the style's default. Optional
-    /// so projects saved before camera layouts decode with none.
-    var cameraLayoutCues: [RecordingCameraLayoutCue]?
+    /// Stretches shown in a layout other than the style's default.
+    var cameraLayoutCues: [RecordingCameraLayoutCue]
     /// Text over the recording and pixelated regions of it, both on the
-    /// source clock. Optional so older projects decode with none.
-    var textOverlays: [RecordingTextOverlay]?
-    var redactions: [RecordingRedaction]?
+    /// source clock.
+    var textOverlays: [RecordingTextOverlay]
+    var redactions: [RecordingRedaction]
     /// Images and GIFs over the canvas (source clock) and audio clips
-    /// under the video (edited clock); their files live in the project's
+    /// under the video (edited clock); their files live in the recording's
     /// media folder.
-    var imageOverlays: [RecordingImageOverlay]?
-    var audioClips: [RecordingAudioClip]?
-    /// Ordered source ranges that make up the edited movie. Optional so v1
-    /// projects continue to decode through their single trim range.
-    var clips: [RecordingClipSegment]?
-    var trimStart: TimeInterval?
-    var trimEnd: TimeInterval?
-    var exportSettings: VideoCompressionSettings?
-    /// Optional so projects saved before post-record input feedback decode
-    /// to the defaults (clicks and keystrokes shown, bottom-center caption).
-    var showsClickEffects: Bool?
-    var showsKeystrokes: Bool?
-    var keystrokePlacement: RecordingKeystrokePlacement?
-    /// Nil unless single keys (game controls, typed letters) show alongside
-    /// shortcuts.
-    var showsSingleKeys: Bool?
-    /// The "2× ›››" badge over sped-up clips. Opt-in: projects saved before
-    /// it existed, and new ones, decode with it off.
-    var showsSpeedBadge: Bool?
-    var speedBadgePlacement: RecordingKeystrokePlacement?
-    /// Optional so projects saved before transcription decode with no
-    /// subtitles and the toggle defaulting on.
-    var showsSubtitles: Bool?
-    var subtitleCues: [RecordingSubtitleCue]?
-    /// Word-level timing behind the cues; optional so projects transcribed
-    /// before transcript editing decode with cues only.
-    var subtitleWords: [RecordingTranscriptWord]?
-    var subtitleVerticalPosition: Double?
-    var subtitleFontScale: Double?
-    var subtitleWordHighlight: Bool?
-    /// Raw ExportAspectPreset value; optional so older projects keep the
-    /// original aspect.
-    var exportAspect: String?
-    /// Raw ExportAspectContentMode value; defaults to fill (crop).
-    var exportAspectMode: String?
-    /// Normalized top-left crop of the screen-video source. Optional so
-    /// projects saved before video cropping show their entire recording.
-    var videoCropRect: CGRect?
-    /// File name, inside the session folder, of a soundtrack imported to
+    var imageOverlays: [RecordingImageOverlay]
+    var audioClips: [RecordingAudioClip]
+    /// Ordered source ranges that make up the edited movie.
+    var clips: [RecordingClipSegment]
+    var exportSettings: VideoCompressionSettings
+    var showsClickEffects: Bool
+    var showsKeystrokes: Bool
+    var keystrokePlacement: RecordingKeystrokePlacement
+    /// Single keys (game controls, typed letters) show alongside shortcuts.
+    var showsSingleKeys: Bool
+    /// The "2× ›››" badge over sped-up clips.
+    var showsSpeedBadge: Bool
+    var speedBadgePlacement: RecordingKeystrokePlacement
+    var showsSubtitles: Bool
+    var subtitleCues: [RecordingSubtitleCue]
+    /// Word-level timing behind the cues.
+    var subtitleWords: [RecordingTranscriptWord]
+    var subtitleStyle: SubtitleBarStyle
+    var exportAspect: ExportAspectPreset
+    var exportAspectMode: ExportAspectContentMode
+    /// Normalized top-left crop of the screen-video source.
+    var videoCropRect: CGRect
+    /// File name, inside the recording folder, of a soundtrack imported to
     /// stand in for the recording's own audio; nil when none was imported.
     var replacementAudioFileName: String?
     /// The imported file's original name, for the inspector.
     var replacementAudioDisplayName: String?
     /// How that soundtrack lines up with the recording, so it is cut with
-    /// the picture. Nil in projects saved before it was tracked: there the
-    /// file lies flat over the cut it was saved with.
+    /// the picture.
     var replacementAudioSync: RecordingAudioSync?
-    /// Flags dropped with M, on the source clock. Optional so projects
-    /// saved before markers decode with none.
-    var markers: [RecordingMarker]?
-    /// Raw RecordingAudioFormat value for the audio-only export.
-    var audioExportFormat: String?
-    var audioVolume: Double?
-    /// Typing and click sounds. Nil (off) in projects that never set them.
-    var inputSounds: RecordingInputSoundSettings?
-
-    private enum CodingKeys: String, CodingKey {
-        case formatVersion
-        case style
-        case zoomEnabled
-        case zoomCues
-        case cameraLayoutCues
-        case textOverlays
-        case redactions
-        case imageOverlays
-        case audioClips
-        case clips
-        case trimStart
-        case trimEnd
-        case exportSettings
-        case showsClickEffects
-        case showsKeystrokes
-        case keystrokePlacement
-        case showsSingleKeys
-        case showsSpeedBadge
-        case speedBadgePlacement
-        case showsSubtitles
-        case subtitleCues
-        case subtitleWords
-        case subtitleVerticalPosition
-        case subtitleFontScale
-        case subtitleWordHighlight
-        case exportAspect
-        case exportAspectMode
-        case videoCropRect
-        /// Read compatibility for the initial local implementation, which
-        /// incorrectly described this as a crop of the composed canvas.
-        case canvasCropRect
-        case replacementAudioFileName
-        case replacementAudioDisplayName
-        case replacementAudioSync
-        case markers
-        case audioExportFormat
-        case audioVolume
-        case inputSounds
-    }
-
-    init(
-        style: RecordingStudioStyle,
-        zoomEnabled: Bool,
-        zoomCues: [ZoomCue],
-        cameraLayoutCues: [RecordingCameraLayoutCue]? = nil,
-        textOverlays: [RecordingTextOverlay]? = nil,
-        redactions: [RecordingRedaction]? = nil,
-        imageOverlays: [RecordingImageOverlay]? = nil,
-        audioClips: [RecordingAudioClip]? = nil,
-        clipTimeline: RecordingClipTimeline? = nil,
-        trimSelection: VideoTrimSelection? = nil,
-        exportSettings: VideoCompressionSettings? = nil,
-        showsClickEffects: Bool? = nil,
-        showsKeystrokes: Bool? = nil,
-        keystrokePlacement: RecordingKeystrokePlacement? = nil,
-        showsSingleKeys: Bool? = nil,
-        showsSpeedBadge: Bool? = nil,
-        speedBadgePlacement: RecordingKeystrokePlacement? = nil,
-        showsSubtitles: Bool? = nil,
-        subtitleCues: [RecordingSubtitleCue]? = nil,
-        subtitleWords: [RecordingTranscriptWord]? = nil,
-        subtitleStyle: SubtitleBarStyle? = nil,
-        exportAspect: ExportAspectPreset? = nil,
-        exportAspectMode: ExportAspectContentMode? = nil,
-        videoCropRect: CGRect? = nil,
-        replacementAudioFileName: String? = nil,
-        replacementAudioDisplayName: String? = nil,
-        replacementAudioSync: RecordingAudioSync? = nil,
-        markers: [RecordingMarker]? = nil,
-        audioExportFormat: RecordingAudioFormat? = nil,
-        audioVolume: Double? = nil,
-        inputSounds: RecordingInputSoundSettings? = nil
-    ) {
-        self.style = StoredRecordingStudioStyle(style)
-        self.zoomEnabled = zoomEnabled
-        self.zoomCues = zoomCues
-        self.cameraLayoutCues = cameraLayoutCues
-        self.textOverlays = textOverlays
-        self.redactions = redactions
-        self.imageOverlays = imageOverlays
-        self.audioClips = audioClips
-        clips = clipTimeline?.segments
-        if let clip = clipTimeline?.segments.only {
-            // Keep the legacy envelope populated for older Screendrop builds.
-            trimStart = clip.sourceStart
-            trimEnd = clip.sourceEnd
-        } else {
-            trimStart = trimSelection?.start
-            trimEnd = trimSelection?.end
-        }
-        self.exportSettings = exportSettings
-        self.showsClickEffects = showsClickEffects
-        self.showsKeystrokes = showsKeystrokes
-        self.keystrokePlacement = keystrokePlacement
-        self.showsSingleKeys = showsSingleKeys
-        self.showsSpeedBadge = showsSpeedBadge
-        self.speedBadgePlacement = speedBadgePlacement
-        self.showsSubtitles = showsSubtitles
-        self.subtitleCues = subtitleCues
-        self.subtitleWords = subtitleWords
-        subtitleVerticalPosition = subtitleStyle?.verticalPosition
-        subtitleFontScale = subtitleStyle?.fontScale
-        subtitleWordHighlight = subtitleStyle?.highlightsSpokenWord
-        self.exportAspect = exportAspect.map(\.rawValue)
-        self.exportAspectMode = exportAspectMode.map(\.rawValue)
-        self.videoCropRect = videoCropRect
-        self.replacementAudioFileName = replacementAudioFileName
-        self.replacementAudioDisplayName = replacementAudioDisplayName
-        self.replacementAudioSync = replacementAudioFileName == nil ? nil : replacementAudioSync
-        self.markers = markers
-        self.audioExportFormat = audioExportFormat.map(\.rawValue)
-        self.audioVolume = audioVolume
-        self.inputSounds = inputSounds
-    }
-
-    var audioExportFormatValue: RecordingAudioFormat {
-        audioExportFormat.flatMap(RecordingAudioFormat.init(rawValue:)) ?? .m4a
-    }
-
-    var subtitleStyle: SubtitleBarStyle {
-        var style = SubtitleBarStyle()
-        if let subtitleVerticalPosition {
-            style.verticalPosition = subtitleVerticalPosition
-        }
-        if let subtitleFontScale {
-            style.fontScale = subtitleFontScale
-        }
-        if let subtitleWordHighlight {
-            style.highlightsSpokenWord = subtitleWordHighlight
-        }
-        return style
-    }
-
-    var exportAspectPreset: ExportAspectPreset {
-        exportAspect.flatMap(ExportAspectPreset.init(rawValue:)) ?? .original
-    }
-
-    var exportAspectContentMode: ExportAspectContentMode {
-        exportAspectMode.flatMap(ExportAspectContentMode.init(rawValue:)) ?? .fill
-    }
-
-    var normalizedVideoCropRect: CGRect {
-        guard let videoCropRect else { return CropGeometry.unit }
-        let crop = videoCropRect.standardized.intersection(CropGeometry.unit)
-        guard crop.width > 0.0001, crop.height > 0.0001 else {
-            return CropGeometry.unit
-        }
-        return crop
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        formatVersion = try container.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
-        style = try container.decode(StoredRecordingStudioStyle.self, forKey: .style)
-        zoomEnabled = try container.decodeIfPresent(Bool.self, forKey: .zoomEnabled) ?? true
-        zoomCues = try container.decodeIfPresent([ZoomCue].self, forKey: .zoomCues) ?? []
-        cameraLayoutCues = try container.decodeIfPresent(
-            [RecordingCameraLayoutCue].self,
-            forKey: .cameraLayoutCues
-        )
-        textOverlays = try container.decodeIfPresent([RecordingTextOverlay].self, forKey: .textOverlays)
-        redactions = try container.decodeIfPresent([RecordingRedaction].self, forKey: .redactions)
-        imageOverlays = try container.decodeIfPresent([RecordingImageOverlay].self, forKey: .imageOverlays)
-        audioClips = try container.decodeIfPresent([RecordingAudioClip].self, forKey: .audioClips)
-        clips = try container.decodeIfPresent([RecordingClipSegment].self, forKey: .clips)
-        trimStart = try container.decodeIfPresent(TimeInterval.self, forKey: .trimStart)
-        trimEnd = try container.decodeIfPresent(TimeInterval.self, forKey: .trimEnd)
-        exportSettings = try container.decodeIfPresent(
-            VideoCompressionSettings.self,
-            forKey: .exportSettings
-        )
-        showsClickEffects = try container.decodeIfPresent(Bool.self, forKey: .showsClickEffects)
-        showsKeystrokes = try container.decodeIfPresent(Bool.self, forKey: .showsKeystrokes)
-        keystrokePlacement = try container.decodeIfPresent(
-            RecordingKeystrokePlacement.self,
-            forKey: .keystrokePlacement
-        )
-        showsSingleKeys = try container.decodeIfPresent(Bool.self, forKey: .showsSingleKeys)
-        showsSpeedBadge = try container.decodeIfPresent(Bool.self, forKey: .showsSpeedBadge)
-        speedBadgePlacement = try container.decodeIfPresent(
-            RecordingKeystrokePlacement.self,
-            forKey: .speedBadgePlacement
-        )
-        showsSubtitles = try container.decodeIfPresent(Bool.self, forKey: .showsSubtitles)
-        subtitleCues = try container.decodeIfPresent(
-            [RecordingSubtitleCue].self,
-            forKey: .subtitleCues
-        )
-        subtitleWords = try container.decodeIfPresent(
-            [RecordingTranscriptWord].self,
-            forKey: .subtitleWords
-        )
-        subtitleVerticalPosition = try container.decodeIfPresent(
-            Double.self,
-            forKey: .subtitleVerticalPosition
-        )
-        subtitleFontScale = try container.decodeIfPresent(Double.self, forKey: .subtitleFontScale)
-        subtitleWordHighlight = try container.decodeIfPresent(Bool.self, forKey: .subtitleWordHighlight)
-        exportAspect = try container.decodeIfPresent(String.self, forKey: .exportAspect)
-        exportAspectMode = try container.decodeIfPresent(String.self, forKey: .exportAspectMode)
-        videoCropRect = try container.decodeIfPresent(CGRect.self, forKey: .videoCropRect)
-            ?? container.decodeIfPresent(CGRect.self, forKey: .canvasCropRect)
-        replacementAudioFileName = try container.decodeIfPresent(
-            String.self,
-            forKey: .replacementAudioFileName
-        )
-        replacementAudioDisplayName = try container.decodeIfPresent(
-            String.self,
-            forKey: .replacementAudioDisplayName
-        )
-        replacementAudioSync = try container.decodeIfPresent(
-            RecordingAudioSync.self,
-            forKey: .replacementAudioSync
-        )
-        markers = try container.decodeIfPresent([RecordingMarker].self, forKey: .markers)
-        audioExportFormat = try container.decodeIfPresent(String.self, forKey: .audioExportFormat)
-        audioVolume = try container.decodeIfPresent(Double.self, forKey: .audioVolume)
-        inputSounds = try? container.decodeIfPresent(RecordingInputSoundSettings.self, forKey: .inputSounds)
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(formatVersion, forKey: .formatVersion)
-        try container.encode(style, forKey: .style)
-        try container.encode(zoomEnabled, forKey: .zoomEnabled)
-        try container.encode(zoomCues, forKey: .zoomCues)
-        try container.encodeIfPresent(cameraLayoutCues, forKey: .cameraLayoutCues)
-        try container.encodeIfPresent(textOverlays, forKey: .textOverlays)
-        try container.encodeIfPresent(redactions, forKey: .redactions)
-        try container.encodeIfPresent(imageOverlays, forKey: .imageOverlays)
-        try container.encodeIfPresent(audioClips, forKey: .audioClips)
-        try container.encodeIfPresent(clips, forKey: .clips)
-        try container.encodeIfPresent(trimStart, forKey: .trimStart)
-        try container.encodeIfPresent(trimEnd, forKey: .trimEnd)
-        try container.encodeIfPresent(exportSettings, forKey: .exportSettings)
-        try container.encodeIfPresent(showsClickEffects, forKey: .showsClickEffects)
-        try container.encodeIfPresent(showsKeystrokes, forKey: .showsKeystrokes)
-        try container.encodeIfPresent(keystrokePlacement, forKey: .keystrokePlacement)
-        try container.encodeIfPresent(showsSingleKeys, forKey: .showsSingleKeys)
-        try container.encodeIfPresent(showsSpeedBadge, forKey: .showsSpeedBadge)
-        try container.encodeIfPresent(speedBadgePlacement, forKey: .speedBadgePlacement)
-        try container.encodeIfPresent(showsSubtitles, forKey: .showsSubtitles)
-        try container.encodeIfPresent(subtitleCues, forKey: .subtitleCues)
-        try container.encodeIfPresent(subtitleWords, forKey: .subtitleWords)
-        try container.encodeIfPresent(subtitleVerticalPosition, forKey: .subtitleVerticalPosition)
-        try container.encodeIfPresent(subtitleFontScale, forKey: .subtitleFontScale)
-        try container.encodeIfPresent(subtitleWordHighlight, forKey: .subtitleWordHighlight)
-        try container.encodeIfPresent(exportAspect, forKey: .exportAspect)
-        try container.encodeIfPresent(exportAspectMode, forKey: .exportAspectMode)
-        try container.encodeIfPresent(videoCropRect, forKey: .videoCropRect)
-        try container.encodeIfPresent(replacementAudioFileName, forKey: .replacementAudioFileName)
-        try container.encodeIfPresent(
-            replacementAudioDisplayName,
-            forKey: .replacementAudioDisplayName
-        )
-        try container.encodeIfPresent(replacementAudioSync, forKey: .replacementAudioSync)
-        try container.encodeIfPresent(markers, forKey: .markers)
-        try container.encodeIfPresent(audioExportFormat, forKey: .audioExportFormat)
-        try container.encodeIfPresent(audioVolume, forKey: .audioVolume)
-        try container.encodeIfPresent(inputSounds, forKey: .inputSounds)
-    }
-}
-
-private extension Array {
-    var only: Element? {
-        count == 1 ? first : nil
-    }
+    /// Flags dropped with M, on the source clock.
+    var markers: [RecordingMarker]
+    var audioExportFormat: RecordingAudioFormat
+    var audioVolume: Double
+    /// Typing and click sounds.
+    var inputSounds: RecordingInputSoundSettings
 }
 
 struct StoredRecordingStudioStyle: Codable, Equatable {
     var background: StoredBackgroundStyle
     var padding: Double
     var cornerRadius: Double
-    var border: StoredScreenshotBorder?
+    var border: StoredScreenshotBorder
     var shadow: Double
-    /// Optional so project files saved before cursor scaling decode to the
-    /// current default.
-    var cursorScale: Double?
-    var hidesCursor: Bool?
-    /// Optional so projects saved before cursor styles decode to the macOS
-    /// arrow; nil while it is the macOS arrow.
-    var cursorStyle: RecordingCursorStyle?
-    /// Nil unless the vector pointers are inverted.
-    var invertsCursor: Bool?
-    /// Nil while it is the lean, which projects saved before it had.
-    var cursorTilt: RecordingCursorTilt?
-    /// Nil unless a resting pointer fades away.
-    var hidesIdleCursor: Bool?
-    /// Nil unless the pointer steps aside while text is typed.
-    var hidesCursorWhileTyping: Bool?
+    var cursorScale: Double
+    var hidesCursor: Bool
+    var cursorStyle: RecordingCursorStyle
+    var invertsCursor: Bool
+    var cursorTilt: RecordingCursorTilt
+    var hidesIdleCursor: Bool
+    var hidesCursorWhileTyping: Bool
     var cameraIsVisible: Bool
-    var cameraCenterX: Double
-    var cameraCenterY: Double
-    var cameraSize: Double
     var cameraRoundness: Double
-    /// Optional so projects saved before camera layouts migrate their
-    /// free-form bubble. The legacy center and size are still written for
-    /// older builds.
-    var cameraLayout: RecordingCameraLayout?
-    /// Optional so projects saved before it decode with it on.
-    var cameraShrinksDuringZoom: Bool?
-    var cameraZoomShrinkAmount: Double?
-    /// Optional so projects saved before touch-ups decode with them off;
-    /// nil while off.
-    var cameraFaceLight: Double?
-    var cameraSkinSmoothing: Double?
+    var cameraLayout: RecordingCameraLayout
+    var cameraShrinksDuringZoom: Bool
+    var cameraZoomShrinkAmount: Double
 
     init(_ style: RecordingStudioStyle) {
         switch style.background {
@@ -425,25 +114,17 @@ struct StoredRecordingStudioStyle: Codable, Equatable {
         border = StoredScreenshotBorder(style.border)
         shadow = Double(style.shadow)
         cursorScale = Double(style.cursorScale)
-        hidesCursor = style.hidesCursor ? true : nil
-        cursorStyle = style.cursorStyle == .system ? nil : style.cursorStyle
-        invertsCursor = style.invertsCursor ? true : nil
-        cursorTilt = style.cursorTilt == .lean ? nil : style.cursorTilt
-        hidesIdleCursor = style.hidesIdleCursor ? true : nil
-        hidesCursorWhileTyping = style.hidesCursorWhileTyping ? true : nil
+        hidesCursor = style.hidesCursor
+        cursorStyle = style.cursorStyle
+        invertsCursor = style.invertsCursor
+        cursorTilt = style.cursorTilt
+        hidesIdleCursor = style.hidesIdleCursor
+        hidesCursorWhileTyping = style.hidesCursorWhileTyping
         cameraIsVisible = style.camera.isVisible
-        let legacyCenter = style.camera.layout.legacyCenter
-        cameraCenterX = Double(legacyCenter.x)
-        cameraCenterY = Double(legacyCenter.y)
-        cameraSize = style.camera.layout.size
         cameraRoundness = Double(style.camera.roundness)
         cameraLayout = style.camera.layout
-        cameraShrinksDuringZoom = style.camera.shrinksDuringZoom ? nil : false
-        cameraZoomShrinkAmount = style.camera.zoomShrinkAmount == RecordingCameraBubbleSettings.defaultZoomShrinkAmount
-            ? nil
-            : Double(style.camera.zoomShrinkAmount)
-        cameraFaceLight = style.camera.beauty.faceLight > 0 ? Double(style.camera.beauty.faceLight) : nil
-        cameraSkinSmoothing = style.camera.beauty.skinSmoothing > 0 ? Double(style.camera.beauty.skinSmoothing) : nil
+        cameraShrinksDuringZoom = style.camera.shrinksDuringZoom
+        cameraZoomShrinkAmount = Double(style.camera.zoomShrinkAmount)
     }
 
     var value: RecordingStudioStyle {
@@ -463,33 +144,23 @@ struct StoredRecordingStudioStyle: Codable, Equatable {
             background: backgroundValue,
             padding: CGFloat(padding),
             cornerRadius: CGFloat(cornerRadius),
-            border: border?.settings ?? .init(style: .glass),
+            border: border.settings,
             shadow: CGFloat(shadow),
-            cursorScale: CGFloat(cursorScale ?? RecordingStudioStyle.defaultCursorScale),
-            hidesCursor: hidesCursor ?? false,
-            cursorStyle: cursorStyle ?? .system,
-            invertsCursor: invertsCursor ?? false,
-            cursorTilt: cursorTilt ?? .lean,
-            hidesIdleCursor: hidesIdleCursor ?? false,
-            hidesCursorWhileTyping: hidesCursorWhileTyping ?? false,
+            cursorScale: CGFloat(cursorScale),
+            hidesCursor: hidesCursor,
+            cursorStyle: cursorStyle,
+            invertsCursor: invertsCursor,
+            cursorTilt: cursorTilt,
+            hidesIdleCursor: hidesIdleCursor,
+            hidesCursorWhileTyping: hidesCursorWhileTyping,
             camera: RecordingCameraBubbleSettings(
                 isVisible: cameraIsVisible,
-                // A legacy circle becomes the circle shape; rectangular
-                // layouts get the default rounding instead of a pill.
-                roundness: CGFloat(cameraLayout == nil && cameraRoundness >= 0.49 ? 0.25 : cameraRoundness),
-                layout: cameraLayout ?? .migrated(
-                    center: CGPoint(x: cameraCenterX, y: cameraCenterY),
-                    size: cameraSize,
-                    roundness: cameraRoundness
-                ),
-                shrinksDuringZoom: cameraShrinksDuringZoom ?? true,
-                zoomShrinkAmount: cameraZoomShrinkAmount.map {
-                    min(max(CGFloat($0), RecordingCameraBubbleSettings.zoomShrinkAmountRange.lowerBound),
-                        RecordingCameraBubbleSettings.zoomShrinkAmountRange.upperBound)
-                } ?? RecordingCameraBubbleSettings.defaultZoomShrinkAmount,
-                beauty: StudioCameraBeauty(
-                    faceLight: CGFloat(min(max(cameraFaceLight ?? 0, 0), 1)),
-                    skinSmoothing: CGFloat(min(max(cameraSkinSmoothing ?? 0, 0), 1))
+                roundness: CGFloat(cameraRoundness),
+                layout: cameraLayout,
+                shrinksDuringZoom: cameraShrinksDuringZoom,
+                zoomShrinkAmount: min(
+                    max(CGFloat(cameraZoomShrinkAmount), RecordingCameraBubbleSettings.zoomShrinkAmountRange.lowerBound),
+                    RecordingCameraBubbleSettings.zoomShrinkAmountRange.upperBound
                 )
             )
         )
@@ -543,13 +214,10 @@ struct RecordingStudioStyle: Equatable {
 
 /// Cross-video defaults for Studio choices that should follow the user from
 /// one recording to the next: the last look and toggles set in any recording
-/// are where the next new recording starts. Per-recording project files
-/// still win whenever a video has already been edited.
+/// are where the next new recording starts. A recording's own
+/// `edit.json` wins whenever it has already been edited.
 enum RecordingStudioDefaults {
     private static let styleKey = "recordingStudio.lastUsedStyle.v1"
-    /// The background-only memory that came before the whole look was kept.
-    /// Still read so an upgrade keeps the remembered background.
-    private static let legacyBackgroundKey = "recordingStudio.lastUsedBackground.v1"
     private static let zoomEnabledKey = "recordingStudio.lastUsedZoomEnabled.v1"
     private static let showsClickEffectsKey = "recordingStudio.lastUsedShowsClickEffects.v1"
 
@@ -558,12 +226,9 @@ enum RecordingStudioDefaults {
     static var style: RecordingStudioStyle {
         get {
             var style: RecordingStudioStyle
-            if let data = UserDefaults.standard.data(forKey: styleKey),
+            if let data = StudioHost.defaults.data(forKey: styleKey),
                let stored = try? JSONDecoder().decode(StoredRecordingStudioStyle.self, from: data) {
                 style = stored.value
-            } else if let data = UserDefaults.standard.data(forKey: legacyBackgroundKey),
-                      let stored = try? JSONDecoder().decode(StoredBackgroundStyle.self, from: data) {
-                style = RecordingStudioStyle(background: backgroundStyle(from: stored))
             } else {
                 style = RecordingStudioStyle()
             }
@@ -575,34 +240,19 @@ enum RecordingStudioDefaults {
         }
         set {
             guard let data = try? JSONEncoder().encode(StoredRecordingStudioStyle(newValue)) else { return }
-            UserDefaults.standard.set(data, forKey: styleKey)
+            StudioHost.defaults.set(data, forKey: styleKey)
         }
     }
 
     static var zoomEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: zoomEnabledKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: zoomEnabledKey) }
+        get { StudioHost.defaults.object(forKey: zoomEnabledKey) as? Bool ?? true }
+        set { StudioHost.defaults.set(newValue, forKey: zoomEnabledKey) }
     }
 
     /// Nil until click effects are first toggled in Studio.
     static var showsClickEffects: Bool? {
-        get { UserDefaults.standard.object(forKey: showsClickEffectsKey) as? Bool }
-        set { UserDefaults.standard.set(newValue, forKey: showsClickEffectsKey) }
-    }
-
-    private static func backgroundStyle(
-        from stored: StoredBackgroundStyle
-    ) -> AnnotationBackgroundStyle {
-        switch stored {
-        case .none:
-            .none
-        case .solid(let color):
-            .solid(color.backgroundColor)
-        case .gradient(let gradient):
-            .gradient(gradient.backgroundGradient)
-        case .customWallpaper(let path):
-            .customWallpaper(AnnotationCustomWallpaper(url: URL(fileURLWithPath: path)))
-        }
+        get { StudioHost.defaults.object(forKey: showsClickEffectsKey) as? Bool }
+        set { StudioHost.defaults.set(newValue, forKey: showsClickEffectsKey) }
     }
 }
 
