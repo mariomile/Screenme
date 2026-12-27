@@ -1,12 +1,16 @@
 import AppKit
 import QuartzCore
 
-/// A transparent window over the recorded area that draws click highlights, pressed shortcuts and live drawings.
-/// It is one of the few Screenme windows that is part of the recording. Clicks go through it, except in draw mode.
+/// Two transparent windows over the recorded area, among the few Screenme windows that are part of the recording: one with
+/// the live drawings, and above it, when they are on, one with click highlights and pressed shortcuts. The video editor
+/// draws its own highlights, so its screen is filmed with the drawings only. Clicks go through both, except in draw mode.
 @MainActor
 final class RecordingEffects {
+    /// The drawings.
     let panel: FloatingPanel
-    private let root: NSView
+    /// Click highlights and pressed keys. Nil when both are off.
+    let feedback: FloatingPanel?
+    private let root = NSView()
     private let highlightClicks: Bool
     private let showKeystrokes: Bool
 
@@ -22,22 +26,26 @@ final class RecordingEffects {
         self.showKeystrokes = showKeystrokes
         // Below the controls and the draw palette: a click while drawing raises the overlay within its level,
         // and at their level it would then cover them.
-        panel = FloatingPanel(frame: frame, level: .statusBar, hasShadow: false, ignoresMouse: true,
-                              collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle])
-        root = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        func overlay() -> FloatingPanel {
+            FloatingPanel(frame: frame, level: .statusBar, hasShadow: false, ignoresMouse: true,
+                          collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle])
+        }
+        panel = overlay()
+        canvas = DrawingCanvas(frame: CGRect(origin: .zero, size: frame.size), drawing: drawing)
+        panel.contentView = canvas
+        feedback = highlightClicks || showKeystrokes ? overlay() : nil
+        root.frame = canvas.frame
         root.wantsLayer = true
         root.layer?.masksToBounds = true
-        panel.contentView = root
-
-        canvas = DrawingCanvas(frame: root.bounds, drawing: drawing)
-        root.addSubview(canvas)
+        feedback?.contentView = root
         keyPill.alphaValue = 0
         root.addSubview(keyPill)
     }
 
-    /// Puts the window on screen so ScreenCaptureKit can find it. Call before building the filter.
+    /// Puts the windows on screen so ScreenCaptureKit can find them. Call before building the filter.
     func show() {
         panel.orderFrontRegardless()
+        feedback?.orderFrontRegardless()
     }
 
     func start() {
@@ -80,8 +88,7 @@ final class RecordingEffects {
     func move(to frame: CGRect) {
         guard frame != panel.frame else { return }
         panel.setFrame(frame, display: true)
-        root.frame = CGRect(origin: .zero, size: frame.size)
-        canvas.frame = root.bounds
+        feedback?.setFrame(frame, display: true)
     }
 
     func stop() {
@@ -89,6 +96,7 @@ final class RecordingEffects {
         monitors.removeAll()
         keyHideTask?.cancel()
         panel.orderOut(nil)
+        feedback?.orderOut(nil)
     }
 
     // MARK: Clicks

@@ -1,11 +1,14 @@
 import AppKit
 @preconcurrency import AVFoundation
 
-/// A round, draggable camera preview. It is part of the recording: ScreenCaptureKit films the window itself.
+/// A round, draggable camera preview. ScreenCaptureKit films the window itself for the video; for the video editor the
+/// camera's own pictures go to a file (`film(into:)`).
 @MainActor
 final class WebcamBubble {
     let panel: FloatingPanel
     private let session = AVCaptureSession()
+    private let output = AVCaptureVideoDataOutput()
+    private var frames: CameraFrames?
     private let bubble: BubbleView
     private(set) var size: WebcamSize
     /// Called when the user picks a size from the bubble's own menu.
@@ -22,6 +25,13 @@ final class WebcamBubble {
             return nil
         }
         session.addInput(input)
+        output.alwaysDiscardsLateVideoFrames = true
+        if session.canAddOutput(output) { session.addOutput(output) }
+        // As in the preview: people expect to see themselves as in a mirror.
+        if let connection = output.connection(with: .video), connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = true
+        }
         session.commitConfiguration()
 
         self.size = size
@@ -50,6 +60,13 @@ final class WebcamBubble {
 
     func show() { panel.present() }
 
+    /// Hands every picture to `recorder` from now on, in place of the recorder before it.
+    func film(into recorder: StreamRecorder) {
+        let frames = CameraFrames(recorder, session: session)
+        output.setSampleBufferDelegate(frames, queue: recorder.queue)
+        self.frames = frames
+    }
+
     func setSize(_ size: WebcamSize) {
         self.size = size
         Prefs[Pref.recordingWebcamSize] = size
@@ -63,6 +80,24 @@ final class WebcamBubble {
         let session = session
         DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
         panel.dismiss()
+    }
+}
+
+/// The camera's pictures, stamped with the clock the screen uses.
+private final class CameraFrames: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private weak var recorder: StreamRecorder?
+    private let session: AVCaptureSession
+
+    init(_ recorder: StreamRecorder, session: AVCaptureSession) {
+        self.recorder = recorder
+        self.session = session
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let taken = sample.presentationTimeStamp
+        // Asked each time: the session has its clock only once the camera runs.
+        let time = session.synchronizationClock.map { CMSyncConvertTime(taken, from: $0, to: CMClockGetHostTimeClock()) } ?? taken
+        if let stamped = sample.shifted(by: CMTimeSubtract(taken, time)) { recorder?.cameraFrame(stamped) }
     }
 }
 

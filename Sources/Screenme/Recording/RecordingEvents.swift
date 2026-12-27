@@ -91,10 +91,12 @@ final class RecordingEventRecorder {
     private let recordsWindows: Bool
     private let cursorless: Bool
     private let forAgent: Bool
+    private let forEditor: Bool
     /// Called with each pin and drawing as it is recorded.
     var onPoint: ((RecordingEvent) -> Void)?
     private var time: @Sendable () -> Double?
     private var cursor: CursorRecorder
+    private var shapes: CursorShapes?
     private(set) var events: [RecordingEvent] = []
     private var windows: [WindowSnapshot] = []
     private var monitors: [Any] = []
@@ -106,15 +108,24 @@ final class RecordingEventRecorder {
     /// `area` is the recorded area in global Cocoa coordinates. `recordsWindows` (display and area recordings) also
     /// records the windows over it, so the report can crop each keyframe to where things happened. `cursorless`: the
     /// recording is filmed without the cursor (Smooth cursor). `forAgent`: also records the pages the browser shows, and
-    /// asks browsers and web apps to name what is clicked inside a page.
-    init(area: CGRect, recordsWindows: Bool, cursorless: Bool, forAgent: Bool = false, time: @escaping @Sendable () -> Double?) {
+    /// asks browsers and web apps to name what is clicked inside a page. `forEditor`: also records the pointer's shapes.
+    init(area: CGRect, recordsWindows: Bool, cursorless: Bool, forAgent: Bool = false, forEditor: Bool = false,
+         time: @escaping @Sendable () -> Double?) {
         self.area = area
         self.recordsWindows = recordsWindows
         self.cursorless = cursorless
         self.forAgent = forAgent
+        self.forEditor = forEditor
         self.time = time
         cursor = CursorRecorder(area: area, hidden: cursorless, time: time)
+        shapes = forEditor ? CursorShapes(time: time) : nil
     }
+
+    /// What was recorded so far, for the video editor.
+    var editorInput: PointerCaptureFile { PointerCaptureFile(recorded, shapes: cursorShapes) }
+
+    /// The shapes the pointer took so far.
+    var cursorShapes: CursorShapes.Record { shapes?.record ?? CursorShapes.Record() }
 
     /// Everything recorded so far, events in time order, with the pointer's path.
     var recorded: RecordingEvents {
@@ -125,6 +136,7 @@ final class RecordingEventRecorder {
     func start() {
         AppAccessibility.start()
         cursor.start()
+        shapes?.start()
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { [weak self] event in
             let type = event.type
             MainActor.assumeIsolated { self?.mouse(type) }
@@ -146,6 +158,7 @@ final class RecordingEventRecorder {
 
     func stop() {
         cursor.stop()
+        shapes?.stop()
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors.removeAll()
         poll?.invalidate()
@@ -159,6 +172,9 @@ final class RecordingEventRecorder {
         cursor.stop()
         cursor = CursorRecorder(area: area, hidden: cursorless, time: time)
         cursor.start()
+        shapes?.stop()
+        shapes = forEditor ? CursorShapes(time: time) : nil
+        shapes?.start()
         events.removeAll()
         windows.removeAll()
         pressed = nil

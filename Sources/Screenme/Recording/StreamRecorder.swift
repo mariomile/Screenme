@@ -2,26 +2,37 @@ import AVFoundation
 import CoreMedia
 import ScreenCaptureKit
 
-/// Writes an SCStream to an MP4 with AVAssetWriter, which is what makes pause possible:
-/// `PauseTimeline` drops what is captured while paused and moves every later sample back by the pause length.
+/// Films a recording into its folder. `PauseTimeline` drops what is captured while paused and moves every later sample
+/// back by the pause length.
 ///
-/// All mutable state lives on `queue`; ScreenCaptureKit delivers samples there too.
+/// The video people get is filmed as it should look. When the setup has a `separate` one, the screen is filmed a second
+/// time without the cursor, the camera and the highlights, and the camera into a file of its own, for the video editor.
+/// Both are encoded as they come, so there is nothing to wait for at the end. All files start together, and a problem
+/// with the separate ones never touches the video.
+///
+/// All mutable state lives on `queue`; ScreenCaptureKit and the camera deliver samples there too.
 final class StreamRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    let url: URL
-    private(set) var setup: CaptureSetup
+    struct Setup {
+        var video: CaptureSetup
+        /// The screen for the video editor. Nil records only the video.
+        var separate: CaptureSetup?
+    }
+
+    let folder: RecordingFolder
+    private(set) var setup: Setup
 
     /// Called on an arbitrary thread when the stream stops on its own or the writer fails.
     var onFailure: (@Sendable (Error) -> Void)?
 
-    private let queue = DispatchQueue(label: "dev.mariomiletta.screenme.recorder", qos: .userInitiated)
+    let queue = DispatchQueue(label: "dev.mariomiletta.screenme.recorder", qos: .userInitiated)
+    private let quality: VideoQuality
     private var stream: SCStream?
-    /// One writer input per stream output, in track order. The audio formats are fixed: the writer converts
-    /// whatever the device delivers, so the file can be set up before the first sample arrives.
-    private let tracks: [(type: SCStreamOutputType, input: AVAssetWriterInput)]
+    private var separateStream: SCStream?
+    private let videoTracks: [MovieFile.Track]
 
     private enum Phase {
         case awaitingFirstFrame
-        case writing(AVAssetWriter)
+        case writing(MovieFile)
         case finished
         case failed
     }
@@ -29,85 +40,96 @@ final class StreamRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     // Queue-confined state.
     private var phase = Phase.awaitingFirstFrame
     private var timeline = PauseTimeline(start: .zero)
-    /// The newest picture, shown again on resume: screens that stay still send no frames.
+    /// The newest pictures, shown again on resume: screens that stay still send no frames.
     private var latestVideo: CMSampleBuffer?
-    /// Where each track's last sample ended in the file.
-    private var trackEnds: [SCStreamOutputType: CMTime] = [:]
+    private var latestScreen: CMSampleBuffer?
+    /// What the screen's file will hold. Empty: there are no separate tracks, or no longer.
+    private var screenTracks: [MovieFile.Track]
+    private var screenStopped: CMTime?
+    private var screen: MovieFile?
+    private var camera: MovieFile?
 
-    init(url: URL, setup: CaptureSetup, quality: VideoQuality) {
-        self.url = url
+    init(folder: RecordingFolder, setup: Setup, quality: VideoQuality) throws {
+        self.folder = folder
         self.setup = setup
-        var tracks: [(SCStreamOutputType, AVAssetWriterInput)] = [
-            (.screen, AVAssetWriterInput(mediaType: .video, outputSettings: H264.settings(width: setup.width, height: setup.height,
-                                                                                        fps: setup.fps, quality: quality, realTime: true))),
-        ]
-        if setup.configuration.capturesAudio { tracks.append((.audio, Self.audioInput(channels: 2))) }
-        if setup.configuration.captureMicrophone { tracks.append((.microphone, Self.audioInput(channels: 1))) }
-        tracks.forEach { $0.1.expectsMediaDataInRealTime = true }
-        self.tracks = tracks
+        self.quality = quality
+        func tracks(_ screen: CaptureSetup, codec: VideoCodec) -> [MovieFile.Track] {
+            let config = setup.video.configuration
+            return [MovieFile.video(width: screen.width, height: screen.height, fps: screen.fps, quality: quality, codec: codec)]
+                + (config.capturesAudio ? [MovieFile.audio(.audio)] : []) + (config.captureMicrophone ? [MovieFile.audio(.microphone)] : [])
+        }
+        videoTracks = tracks(setup.video, codec: .h264)
+        // Only the editor reads it, and HEVC leaves the encoder more room for the video.
+        screenTracks = setup.separate.map { tracks($0, codec: .hevc) } ?? []
         super.init()
-    }
-
-    private static func audioInput(channels: Int) -> AVAssetWriterInput {
-        AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 48000,
-            AVNumberOfChannelsKey: channels,
-            AVEncoderBitRateKey: channels == 1 ? 96_000 : 160_000,
-        ])
     }
 
     // MARK: Lifecycle
 
     func start() async throws {
-        let stream = SCStream(filter: setup.filter, configuration: setup.configuration, delegate: self)
-        for track in tracks { try stream.addStreamOutput(self, type: track.type, sampleHandlerQueue: queue) }
+        let stream = SCStream(filter: setup.video.filter, configuration: setup.video.configuration, delegate: self)
+        for track in videoTracks { try stream.addStreamOutput(self, type: track.type, sampleHandlerQueue: queue) }
         self.stream = stream
+        if let separate = setup.separate {
+            // First, so its picture is there when the video starts. Without it there is still a recording.
+            let screen = SCStream(filter: separate.filter, configuration: separate.configuration, delegate: self)
+            separateStream = screen
+            do {
+                try screen.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+                try await screen.startCapture()
+            } catch {
+                queue.async { self.dropTracks() }
+            }
+        }
         try await stream.startCapture()
     }
 
     /// Films something else from now on, at the same output size: a window recording that starts filming the
     /// drawing overlay. Read from and called on the main actor only, like `start`.
-    func film(_ newSetup: CaptureSetup) async throws {
-        newSetup.configuration.width = setup.width
-        newSetup.configuration.height = setup.height
-        try await stream?.updateConfiguration(newSetup.configuration)
-        try await stream?.updateContentFilter(newSetup.filter)
-        setup = CaptureSetup(filter: newSetup.filter, configuration: newSetup.configuration,
-                             width: setup.width, height: setup.height, fps: setup.fps)
+    func film(_ new: Setup) async throws {
+        try await setup.video.change(to: new.video, on: stream)
+        guard let separate = new.separate else { return }
+        do { try await setup.separate?.change(to: separate, on: separateStream) } catch { queue.async { self.dropTracks() } }
     }
 
-    /// Stops the stream and finishes the file. Returns nil when nothing was recorded or `discard` is set.
-    func finish(discard: Bool = false) async -> URL? {
-        if let stream {
-            try? await stream.stopCapture()
-            self.stream = nil
-        }
-        let written: URL? = await withCheckedContinuation { continuation in
+    /// Stops the streams and finishes the files. After a writing error (a full disk) what was written before it stays.
+    /// False when there is nothing to play or `discard` is set, and then the folder is gone.
+    func finish(discard: Bool = false) async -> Bool {
+        async let videoStopped: Void? = try? stream?.stopCapture()
+        async let screenStopped: Void? = try? separateStream?.stopCapture()
+        _ = await (videoStopped, screenStopped)
+        stream = nil
+        separateStream = nil
+        let (video, tracks, end) = await withCheckedContinuation { continuation in
             queue.async {
-                let phase = self.phase
+                let video: MovieFile? = if case .writing(let file) = self.phase { file } else { nil }
+                let now = Self.now()
+                // A screen that stopped long before the video would be a still picture in the editor.
+                if let stopped = self.screenStopped, CMTimeSubtract(now, stopped).seconds > 1 { self.dropTracks() }
+                let tracks = [self.screen, self.camera]
+                // The camera is still running: from here on its pictures go nowhere.
+                (self.screen, self.camera) = (nil, nil)
                 self.phase = .finished
                 self.latestVideo = nil
-                guard case .writing(let writer) = phase else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                guard !discard, writer.status == .writing else {
-                    writer.cancelWriting()
-                    continuation.resume(returning: nil)
-                    return
-                }
-                var end = self.timeline.end(at: Self.now())
-                if let last = self.trackEnds[.screen], end < last { end = last }
-                writer.endSession(atSourceTime: end)
-                self.tracks.forEach { $0.input.markAsFinished() }
-                writer.finishWriting {
-                    continuation.resume(returning: writer.status == .completed ? self.url : nil)
-                }
+                self.latestScreen = nil
+                continuation.resume(returning: (video, tracks, self.timeline.end(at: now)))
             }
         }
-        if written == nil { try? FileManager.default.removeItem(at: url) }
-        return written
+        guard !discard else {
+            ([video] + tracks).forEach { $0?.discard() }
+            folder.remove()
+            return false
+        }
+        async let screenDone = tracks[0]?.finish(at: end) ?? false
+        async let cameraDone = tracks[1]?.finish(at: end) ?? false
+        async let videoDone = video?.finish(at: end) ?? false
+        let done = await (video: videoDone, screen: screenDone, camera: cameraDone)
+        if !done.camera { try? FileManager.default.removeItem(at: folder.camera) }
+        if !done.screen { try? FileManager.default.removeItem(at: folder.screen) }
+        if done.video { return true }
+        if await folder.hasVideo() { return true }
+        folder.remove()
+        return false
     }
 
     // MARK: Pause
@@ -121,11 +143,12 @@ final class StreamRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     func resume() {
         queue.async {
-            guard case .writing = self.phase, self.timeline.isPaused else { return }
+            guard case .writing(let video) = self.phase, self.timeline.isPaused else { return }
             let now = Self.now()
             let seam = self.timeline.end(at: now)
             self.timeline.resume(at: now)
-            if let latest = self.latestVideo { self.append(latest, of: .screen, at: seam) }
+            if let latest = self.latestVideo { self.write { try video.append(latest, of: .screen, at: seam) } }
+            if let latest = self.latestScreen { self.writeTracks { try self.screen?.append(latest, of: .screen, at: seam) } }
         }
     }
 
@@ -151,14 +174,16 @@ final class StreamRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         } else {
             guard sampleBuffer.numSamples > 0 else { return }
         }
+        if stream === separateStream { return separateFrame(sampleBuffer) }
         switch phase {
         case .awaitingFirstFrame:
             if type == .screen { begin(with: sampleBuffer) }
-        case .writing:
+        case .writing(let video):
             if type == .screen { latestVideo = sampleBuffer }
             let duration = type == .screen ? CMTime.zero : sampleBuffer.duration
             guard let time = timeline.outputTime(for: sampleBuffer.presentationTimeStamp, duration: duration) else { return }
-            append(sampleBuffer, of: type, at: time)
+            write { try video.append(sampleBuffer, of: type, at: time) }
+            if type != .screen { writeTracks { try screen?.append(sampleBuffer, of: type, at: time) } }
         case .finished, .failed:
             break
         }
@@ -166,56 +191,69 @@ final class StreamRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     /// The file written so far is still good: report it and leave the writer open, so `finish` keeps the take.
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        if stream === separateStream { return queue.async { self.screenStopped = Self.now() } }
         onFailure?(error)
     }
 
-    /// Starts the file at the first picture. Audio captured before it is dropped.
+    /// Starts the files at the first picture. Audio captured before it is dropped.
     private func begin(with first: CMSampleBuffer) {
-        do {
-            let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-            tracks.forEach { writer.add($0.input) }
-            guard writer.startWriting() else { throw writer.error ?? ScreenmeError.recordingFailed }
-            let start = first.presentationTimeStamp
-            writer.startSession(atSourceTime: start)
-            phase = .writing(writer)
+        let start = first.presentationTimeStamp
+        write {
+            let video = try MovieFile(folder.video, tracks: videoTracks, start: start)
+            phase = .writing(video)
             timeline = PauseTimeline(start: start)
             latestVideo = first
-            append(first, of: .screen, at: start)
-        } catch {
-            fail(error)
+            try video.append(first, of: .screen, at: start)
+        }
+        guard !screenTracks.isEmpty, case .writing = phase else { return }
+        writeTracks {
+            screen = try MovieFile(folder.screen, tracks: screenTracks, start: start)
+            if let latestScreen { try screen?.append(latestScreen, of: .screen, at: start) }
         }
     }
 
-    /// Writes `sample` at file time `time`. Each track moves forward only: a picture that would land on or
-    /// before the previous one is nudged after it; audio that would repeat more than half a buffer is dropped.
-    /// Smaller audio overlaps are normal: device clocks drift against the host clock and timestamps round.
-    private func append(_ sample: CMSampleBuffer, of type: SCStreamOutputType, at time: CMTime) {
-        guard let input = tracks.first(where: { $0.type == type })?.input, input.isReadyForMoreMediaData else { return }
-        var time = time
-        if let last = trackEnds[type] {
-            if type == .screen, time <= last {
-                time = CMTimeAdd(last, CMTime(value: 1, timescale: 1000))
-            } else if type != .screen, CMTimeSubtract(last, time) > CMTimeMultiplyByRatio(sample.duration, multiplier: 1, divisor: 2) {
-                return
-            }
-        }
-        guard let moved = sample.shifted(by: CMTimeSubtract(sample.presentationTimeStamp, time)) else { return }
-        guard input.append(moved) else { return checkWriter() }
-        trackEnds[type] = type == .screen ? time : CMTimeAdd(time, sample.duration)
+    /// A picture of the screen alone. The first one in the file is moved to its start.
+    private func separateFrame(_ sample: CMSampleBuffer) {
+        let isFirst = latestScreen == nil
+        latestScreen = sample
+        guard let screen, let time = timeline.outputTime(for: sample.presentationTimeStamp, duration: .zero) else { return }
+        writeTracks { try screen.append(sample, of: .screen, at: isFirst ? timeline.start : time) }
     }
 
-    private func checkWriter() {
-        if case .writing(let writer) = phase, writer.status == .failed { fail(writer.error ?? ScreenmeError.recordingFailed) }
+    /// A picture of the camera, on `queue`, stamped with the host clock.
+    func cameraFrame(_ sample: CMSampleBuffer) {
+        guard screen != nil, let time = timeline.outputTime(for: sample.presentationTimeStamp, duration: .zero) else { return }
+        writeTracks {
+            if let camera { return try camera.append(sample, of: .screen, at: time) }
+            guard let size = sample.formatDescription?.dimensions else { return }
+            let file = try MovieFile(folder.camera, tracks: [MovieFile.video(width: Int(size.width) & ~1, height: Int(size.height) & ~1,
+                                                                             fps: 30, quality: quality)], start: timeline.start)
+            camera = file
+            try file.append(sample, of: .screen, at: timeline.start)
+        }
+    }
+
+    private func write(_ work: () throws -> Void) {
+        do { try work() } catch { fail(error) }
+    }
+
+    private func writeTracks(_ work: () throws -> Void) {
+        do { try work() } catch { dropTracks() }
+    }
+
+    /// The recording goes on as a video alone.
+    private func dropTracks() {
+        [screen, camera].forEach { $0?.discard() }
+        (screen, camera, latestScreen, screenTracks) = (nil, nil, nil, [])
     }
 
     private func fail(_ error: Error) {
         switch phase {
         case .failed, .finished: return
-        case .writing(let writer): writer.cancelWriting()
-        case .awaitingFirstFrame: break
+        case .writing, .awaitingFirstFrame: phase = .failed
         }
-        phase = .failed
         latestVideo = nil
+        dropTracks()
         onFailure?(error)
     }
 

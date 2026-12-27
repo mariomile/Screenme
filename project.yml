@@ -15,6 +15,8 @@ targets:
       - Sources/Screenme
       # Colors, spacing, motion and glass controls, shared with the video editor.
       - Sources/Look
+      # The files of a recording's folder, shared with the video editor.
+      - Sources/RecordingFormat
       # The report format and drawing shared with the command line tool.
       - Sources/ReportFormat
       # The agent channel's wire format, shared with the command line tool.
@@ -63,6 +65,7 @@ targets:
     platform: macOS
     sources:
       - Sources/Look
+      - Sources/RecordingFormat
       - path: Sources/Studio
         excludes: [LICENSE-Screendrop.txt]
     settings:

@@ -36,13 +36,6 @@ extension MTLDevice {
     }
 }
 
-/// The app a recording was made of, kept in its manifest.
-nonisolated struct CaptureSource: Codable, Sendable, Hashable {
-    var bundleIdentifier: String?
-    var appName: String
-    var windowTitle: String?
-}
-
 /// Uploads in flight, for the progress on the Share button.
 @MainActor
 @Observable
