@@ -142,7 +142,8 @@ final class LibraryTests: PrefsSandboxTestCase {
         let later = CaptureHistory(indexURL: folder.appendingPathComponent("later.json"), capturesDirectory: folder)
         later.add(kept)
         await LibraryIndex(history: later, directory: indexFolder).load()
-        XCTAssertEqual(files.map { FileManager.default.fileExists(atPath: $0.path) }, [true, false])
+        try await waitUntil { !FileManager.default.fileExists(atPath: files[1].path) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files[0].path))
     }
 
     func testABusyModelIsAskedAgainWithTheNextCapture() async throws {

@@ -109,11 +109,13 @@ struct AnnotationInteraction {
                     ctx.setLineDash(phase: 0, lengths: [])
                 }
             } else {
-                let r = viewport.toView(a.bounds(unit: unit)).insetBy(dx: -2, dy: -2)
+                let gap = 2 / viewport.zoom
                 ctx.setStrokeColor(accent.cgColor)
                 ctx.setLineWidth(1.25)
                 if case .stroke = a.shape { ctx.setLineDash(phase: 0, lengths: [4, 3]) }
-                ctx.stroke(r)
+                ctx.addLines(between: viewport.corners(of: a.bounds(unit: unit).insetBy(dx: -gap, dy: -gap)))
+                ctx.closePath()
+                ctx.strokePath()
                 ctx.setLineDash(phase: 0, lengths: [])
             }
             if single {
@@ -135,11 +137,11 @@ struct AnnotationInteraction {
 
     func drawMarquee(_ ctx: CGContext, viewport: Viewport) {
         guard let marquee else { return }
-        let r = viewport.toView(marquee)
         ctx.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor)
-        ctx.fill(r)
         ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
         ctx.setLineWidth(1)
-        ctx.stroke(r.insetBy(dx: 0.5, dy: 0.5))
+        ctx.addLines(between: viewport.corners(of: marquee))
+        ctx.closePath()
+        ctx.drawPath(using: .fillStroke)
     }
 }

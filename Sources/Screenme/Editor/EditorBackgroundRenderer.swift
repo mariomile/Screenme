@@ -40,6 +40,28 @@ extension EditorRenderer {
         ctx.restoreGState()
     }
 
+    /// How far past the border the strongest shadow reaches, in points.
+    static let shadowReach: CGFloat = 32 + 64
+
+    /// The border, `border` image pixels wide, and the shadow around the image at `content`.
+    static func drawFrame(_ bg: BackgroundSettings, border: CGFloat, around content: CGRect, radius: CGFloat, unit: CGFloat, ctx: CGContext, baseScale: CGFloat) {
+        let outer = content.insetBy(dx: -border, dy: -border)
+        // A square image keeps square corners.
+        let outerRadius = radius > 0 ? radius + border : 0
+        if bg.shadow > 0.001 {
+            drawShadow(of: outer, radius: outerRadius, strength: bg.shadow, unit: unit, ctx: ctx, baseScale: baseScale)
+        }
+        guard border > 0 else { return }
+        // Even-odd leaves the image's own area clear, so a transparent screenshot stays transparent. The border reaches
+        // half a point under the image, or the background would show in the seam between their soft edges.
+        let inner = content.insetBy(dx: 0.5 * unit, dy: 0.5 * unit)
+        let innerRadius = max(0, radius - 0.5 * unit)
+        ctx.addPath(CGPath(roundedRect: outer, cornerWidth: outerRadius, cornerHeight: outerRadius, transform: nil))
+        ctx.addPath(CGPath(roundedRect: inner, cornerWidth: innerRadius, cornerHeight: innerRadius, transform: nil))
+        ctx.setFillColor(bg.borderColor.cgColor)
+        ctx.fillPath(using: .evenOdd)
+    }
+
     /// Only the shadow is painted: the content rect itself is clipped out so transparent screenshots stay clean.
     static func drawShadow(of rect: CGRect, radius: CGFloat, strength: Double, unit: CGFloat, ctx: CGContext, baseScale: CGFloat) {
         let k = hypot(ctx.ctm.a, ctx.ctm.b) / baseScale

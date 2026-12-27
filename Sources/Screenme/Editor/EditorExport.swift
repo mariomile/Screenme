@@ -6,7 +6,7 @@ extension EditorController {
     // MARK: Output
 
     /// Pixels for the current document in the file's own format family.
-    private func flatten(for url: URL) -> (CGImage, UTType)? {
+    private func flatten(_ state: EditState, for url: URL) -> (CGImage, UTType)? {
         let jpeg = ImageFormat(of: url) == .jpg
         guard let image = EditorRenderer.flatten(state: state, source: source, opaque: jpeg) else { return nil }
         return (image, jpeg ? .jpeg : .png)
@@ -24,7 +24,7 @@ extension EditorController {
     /// The document flattened for a drag out. Encoding waits until the receiver asks for the file, off the main thread.
     func dragExport() -> FlattenedImage? {
         canvas?.finishTextEditing()
-        guard let (image, type) = flatten(for: item.url) else { return nil }
+        guard let (image, type) = flatten(state, for: item.url) else { return nil }
         return flattened(image, as: type)
     }
 
@@ -48,7 +48,7 @@ extension EditorController {
     func copyImage() {
         canvas?.finishTextEditing()
         guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false),
-              let data = encode(image, as: .png) else { return }
+              let data = encode(image, as: .png) else { return Self.couldNotDraw() }
         let board = NSPasteboard.general
         board.clearContents()
         board.setData(data, forType: .png)
@@ -60,16 +60,17 @@ extension EditorController {
     /// holding exactly what was copied (redacted with "Hide sensitive info when sharing"). When the host says so (`copyFinishes`) it also saves and finishes.
     func copyForAI() {
         canvas?.finishTextEditing()
-        guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false),
-              let png = encode(image, as: .png), let file = shareFile() else { return }
         CaptureContexts.setNotes(notes, for: item.url)
         Task {
+            guard let (state, covered) = await shareableState() else { return }
+            guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false),
+                  let png = encode(image, as: .png), let file = shareFile(of: state) else { return Self.couldNotDraw() }
             guard let hidden = await AIClipboard.copy(image: image, png: png, path: file, captureURL: item.url,
                                                       unit: source.unit * state.outputScale) else {
                 Feedback.failure("Could not read the text")
                 return
             }
-            CaptureAction.copyForAI.confirm(hidden: hidden)
+            CaptureAction.copyForAI.confirm(hidden: covered + hidden)
             if host?.copyFinishes == true { saveAndFinish(copied: true) }
         }
     }
@@ -103,7 +104,7 @@ extension EditorController {
         if mode.crop != nil { applyCrop() }
         _ = try await file?.value
         guard isDirty || reopened else { return }
-        guard let (image, type) = flatten(for: item.url), let data = encode(image, as: type) else { throw RenderFailed() }
+        guard let (image, type) = flatten(state, for: item.url), let data = encode(image, as: type) else { throw RenderFailed() }
         try EditSidecar.save(state, flattened: data, to: item.url)
         markSaved()
         CaptureContexts.setNotes(notes, for: item.url)
@@ -139,7 +140,7 @@ extension EditorController {
             guard response == .OK, let url = panel.url, let self else { return }
             let jpeg = popup.indexOfSelectedItem == 1
             guard let image = EditorRenderer.flatten(state: self.state, source: self.source, opaque: jpeg),
-                  let data = self.encode(image, as: jpeg ? .jpeg : .png) else { return }
+                  let data = self.encode(image, as: jpeg ? .jpeg : .png) else { return Self.couldNotDraw() }
             do {
                 try data.write(to: url, options: .atomic)
                 CaptureAction.saveAs.confirm(savedTo: url)
@@ -151,11 +152,37 @@ extension EditorController {
 
     /// A temporary copy of the flattened image named like the capture (`TemporaryCopies`), for Share and for the
     /// file Copy for AI names in its text. Each one overwrites the last.
-    func shareFile() -> URL? {
-        canvas?.finishTextEditing()
-        guard let (image, type) = flatten(for: item.url), let data = encode(image, as: type) else { return nil }
+    private func shareFile(of state: EditState) -> URL? {
+        guard let (image, type) = flatten(state, for: item.url), let data = encode(image, as: type) else { return nil }
         return TemporaryCopies.write(data, named: item.fileName)
     }
+
+    /// Opens the share menu for the edited image.
+    func share() {
+        canvas?.finishTextEditing()
+        guard let place = Share.anchor() else { return }
+        Task {
+            guard let (state, covered) = await shareableState() else { return }
+            guard let url = shareFile(of: state) else { return Self.couldNotDraw() }
+            Share.show(url, at: place, alreadyHidden: covered)
+        }
+    }
+
+    /// The document to share, and how many items were covered in it. With "Hide sensitive info when sharing" the info is
+    /// looked for in the image as captured: turned or blurred, a person can still read what text recognition cannot.
+    /// What is shared is checked again as it looks. Nil, with the reason on screen, when the image could not be checked.
+    private func shareableState() async -> (EditState, Int)? {
+        let state = state
+        guard Prefs[Pref.hideSensitiveWhenSharing] else { return (state, 0) }
+        do {
+            return try await Redaction.hidingSensitive(in: state, source: source)
+        } catch {
+            Feedback.failure(error.localizedDescription, duration: 3.2)
+            return nil
+        }
+    }
+
+    private static func couldNotDraw() { Feedback.failure("The image could not be rendered") }
 
     // MARK: Closing
 

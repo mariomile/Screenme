@@ -8,7 +8,7 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
     private var items: [NSToolbarItem] = []
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [items[0].itemIdentifier, .flexibleSpace, items[1].itemIdentifier, .flexibleSpace, items[2].itemIdentifier]
+        [.flexibleSpace] + items.map(\.itemIdentifier)
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -21,16 +21,14 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
     }
 
     @MainActor
-    func testMinimumWidthShowsEveryToolbarItem() throws {
+    func testMinimumWidthShowsTheActionsAndTheTools() throws {
         let image = try XCTUnwrap(CGImage.drawn(width: 40, height: 30, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) { _ in })
         let c = EditorController(item: CaptureItem(url: URL(fileURLWithPath: "/tmp/editor-test.png"), kind: .image),
                                  source: ImageSource(image: image, unit: 1))
-        items = [
-            AnnotationEditor.toolbarItem(.init("leading"), ToolbarLeading(c: c)),
-            AnnotationEditor.toolbarItem(.init("tools"), ToolPalette(c: c)),
-            AnnotationEditor.toolbarItem(.init("trailing"), ToolbarTrailing(c: c)),
-        ]
-        let width = AnnotationEditor.minimumWidth(for: items)
+        items = [AnnotationEditor.toolbarItem(.init("actions"), EditorActions(c: c))]
+        let width = AnnotationEditor.minimumSize.width
+        let dock = NSHostingView(rootView: DrawingDock(c: c) { ZoomControls(c: c) }).fittingSize.width
+        XCTAssertLessThanOrEqual(dock, width - LookCard.width - 3 * Space.xl, "the tools fit beside the look card")
 
         // Invisible: the test needs AppKit's toolbar layout, not a window on the user's screen.
         let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: width, height: 600),
@@ -43,7 +41,7 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         window.toolbarStyle = NSWindow.ToolbarStyle.unified
-        window.titleVisibility = .hidden
+        window.title = "Screenshot 2026-12-27 at 10.30.12.png"
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         window.setContentSize(CGSize(width: width, height: 600))
@@ -51,11 +49,10 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 
         let visible = Set(toolbar.visibleItems?.map(\.itemIdentifier.rawValue) ?? [])
-        XCTAssertEqual(visible.intersection(["leading", "tools", "trailing"]), ["leading", "tools", "trailing"],
-                       "At \(width) points the toolbar shows only \(visible.sorted())")
+        XCTAssertTrue(visible.contains("actions"), "At \(width) points the toolbar hides Copy and Done")
     }
 
-    /// A tool switched off in Settings has no button in either toolbar (both show `visibleGroups`), and its letter does nothing.
+    /// A tool switched off in Settings has no button in the tools (they show `visibleGroups`), and its letter does nothing.
     @MainActor
     func testAHiddenToolLeavesTheToolbarsAndItsKey() throws {
         XCTAssertEqual(Set(ToolChoice.all), Set([.select, .crop] + ToolKind.allCases.map { .draw($0) }))

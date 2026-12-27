@@ -1,5 +1,5 @@
 import AppKit
-import CoreImage
+import CoreImage.CIFilterBuiltins
 import ImageIO
 
 /// The image being edited, plus the derived pixels the editor needs often:
@@ -148,6 +148,65 @@ final class ImageSource {
     }
 
     var cachedRedactionCount: Int { redactions.count }
+
+    // MARK: Look effects
+
+    /// Everything the progressively blurred image depends on.
+    struct BlurKey: Equatable {
+        var blur: ProgressiveBlur
+        var crop: CGRect
+        /// Device pixels per image pixel.
+        var scale: CGFloat
+        var fill: RGBA
+        var dim: Double
+        var marks: [Annotation]
+    }
+
+    /// The last blurred image: drawing an arrow over it must not blur it again at every mouse move.
+    private var blurred: (key: BlurKey, image: CGImage)?
+
+    /// A look without a blur does not keep a picture's worth of memory.
+    func forgetBlur() { blurred = nil }
+
+    /// The cropped image as `draw` paints it, blurred away from its sharp area.
+    func progressivelyBlurred(_ key: BlurKey, draw: (CGContext) -> Void) -> CGImage? {
+        if let blurred, blurred.key == key { return blurred.image }
+        guard let flat = layer(key.crop, scale: key.scale, draw: draw) else { return nil }
+        let picture = CIImage(cgImage: flat)
+        guard let image = Self.ciContext.createCGImage(key.blur.applied(to: picture), from: picture.extent, format: .RGBA8, colorSpace: colorSpace)
+        else { return nil }
+        blurred = (key, image)
+        return image
+    }
+
+    /// `rect` painted by `draw`, y down, into its own transparent bitmap of `scale` pixels per unit.
+    func layer(_ rect: CGRect, scale: CGFloat, draw: (CGContext) -> Void) -> CGImage? {
+        let w = Int((rect.width * scale).rounded(.up)), h = Int((rect.height * scale).rounded(.up))
+        guard w > 0, h > 0, let ctx = makeContext(width: w, height: h, opaque: false) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: CGFloat(w) / rect.width, y: -CGFloat(h) / rect.height)
+        ctx.translateBy(x: -rect.minX, y: -rect.minY)
+        draw(ctx)
+        return ctx.makeImage()
+    }
+
+    /// `layer`, painted flat over `rect`, as `projection` shows it on `canvas`, at `scale` pixels per unit.
+    func projected(_ layer: CGImage, from rect: CGRect, by projection: Projection, onto canvas: CGRect, scale: CGFloat) -> CGImage? {
+        /// Core Image counts from the bottom left.
+        func corner(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            let p = projection.project(CGPoint(x: x, y: y))
+            return CGPoint(x: (p.x - canvas.minX) * scale, y: (canvas.maxY - p.y) * scale)
+        }
+        let filter = CIFilter.perspectiveTransform()
+        filter.inputImage = CIImage(cgImage: layer)
+        filter.topLeft = corner(rect.minX, rect.minY)
+        filter.topRight = corner(rect.maxX, rect.minY)
+        filter.bottomLeft = corner(rect.minX, rect.maxY)
+        filter.bottomRight = corner(rect.maxX, rect.maxY)
+        let area = CGRect(x: 0, y: 0, width: (canvas.width * scale).rounded(), height: (canvas.height * scale).rounded())
+        return filter.outputImage.flatMap { Self.ciContext.createCGImage($0, from: area, format: .RGBA8, colorSpace: colorSpace) }
+    }
 
     // MARK: Thumbnail
 
