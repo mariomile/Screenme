@@ -1,6 +1,5 @@
 //
 //  ContinuousCorners.swift
-//  Screendrop
 //
 //  Apple's continuous ("squircle") corner, as one shape for every surface
 //  that rounds the recording or the camera: the Studio preview clips with

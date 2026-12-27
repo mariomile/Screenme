@@ -10,7 +10,7 @@ struct RecordingEvents: Codable, Equatable {
     var events: [RecordingEvent]
     /// Display and area recordings: the windows over the area, stored when they changed, about once a second.
     var windows: [WindowSnapshot]?
-    /// The pointer's path and button presses, for the video editor's zoom and Smooth cursor, and for auto-crop.
+    /// The pointer's path and button presses, for the video editor's zoom and cursor, and for auto-crop.
     /// Nil in older recordings.
     var cursor: CursorTrack? = nil
 
@@ -18,6 +18,17 @@ struct RecordingEvents: Codable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
+    }
+
+    /// The pins and drawings, as marks on the video editor's timeline.
+    var marks: [CaptureManifest.Mark] {
+        events.compactMap { event in
+            switch event.action {
+            case .pin(let number, _, _): CaptureManifest.Mark(time: event.time, note: "Pin \(number)")
+            case .drawing: CaptureManifest.Mark(time: event.time, note: "Drawing")
+            default: nil
+            }
+        }
     }
 
     /// With what Hide sensitive info when sharing finds in element names, window titles and pages masked.

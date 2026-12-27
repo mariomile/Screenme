@@ -14,9 +14,7 @@ enum Sidecar: CaseIterable {
     case events
     /// The editable annotations of an image, the folder `.<capture>.screenme-edit/` (`EditSidecar`).
     case edit
-    /// The cursorless source of a Smooth cursor recording, `.<capture>.screenme-source.mp4` (`BakedCursor`).
-    case source
-    /// The separate tracks of a recording for the video editor, the folder `.<capture>.screenmerec/` (`RecordingFolder`).
+    /// The separate tracks of a recording and its edits in the video editor, the folder `.<capture>.screenmerec/` (`RecordingFolder`).
     case tracks
 
     func url(for capture: URL) -> URL {
@@ -25,7 +23,6 @@ enum Sidecar: CaseIterable {
         return switch self {
         case .events: folder.appendingPathComponent(".\(name).events.json")
         case .edit: folder.appendingPathComponent(".\(name).screenme-edit", isDirectory: true)
-        case .source: folder.appendingPathComponent(".\(name).screenme-source.mp4")
         case .tracks: folder.appendingPathComponent(".\(name).\(RecordingFiles.folderExtension)", isDirectory: true)
         }
     }

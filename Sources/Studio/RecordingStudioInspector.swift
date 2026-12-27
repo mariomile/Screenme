@@ -1,6 +1,5 @@
 //
 //  RecordingStudioInspector.swift
-//  Screendrop
 //
 //  Every setting of one tool, or of the one thing picked on the timeline or
 //  the picture, in a glass panel floating over the stage. The tool row holds
@@ -13,20 +12,6 @@ import AppKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
-
-extension RecordingStudioExportState {
-    /// The state's kind without its payload, so progress ticks don't count
-    /// as a change of state.
-    var phase: Int {
-        switch self {
-        case .idle: 0
-        case .exporting: 1
-        case .finished: 2
-        case .failed: 3
-        }
-    }
-}
-
 
 // MARK: - Audio export options
 

@@ -1,6 +1,5 @@
 //
 //  AnnotationCropOverlay.swift
-//  Screendrop
 //
 //  Crop mode's drawing: the dimmed outside, the box, its handles and, while
 //  dragging, a rule-of-thirds grid. It takes no input; the canvas routes

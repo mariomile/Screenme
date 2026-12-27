@@ -1,6 +1,5 @@
 //
 //  RecordingClipTimeline.swift
-//  Screendrop
 //
 //  Non-destructive edit map for the recording Studio. The source movie is
 //  never modified: each clip keeps a range on the original recording, while
@@ -75,41 +74,6 @@ nonisolated struct RecordingClipSegment: Identifiable, Codable, Equatable, Senda
         speed.isFinite ? max(speed, Self.minimumSpeed) : 1
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case sourceStart
-        case sourceEnd
-        case speed
-        case volume
-        case isMuted
-        // Accepted for migration from the first experimental split schema.
-        case start
-        case end
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        sourceStart = try container.decodeIfPresent(TimeInterval.self, forKey: .sourceStart)
-            ?? container.decode(TimeInterval.self, forKey: .start)
-        sourceEnd = try container.decodeIfPresent(TimeInterval.self, forKey: .sourceEnd)
-            ?? container.decode(TimeInterval.self, forKey: .end)
-        speed = try container.decodeIfPresent(Double.self, forKey: .speed) ?? 1
-        volume = try container.decodeIfPresent(Double.self, forKey: .volume) ?? 1
-        isMuted = try container.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(sourceStart, forKey: .sourceStart)
-        try container.encode(sourceEnd, forKey: .sourceEnd)
-        try container.encode(speed, forKey: .speed)
-        // Written only when changed, so projects that never touch a clip's
-        // sound stay byte-identical on disk.
-        if volume != 1 { try container.encode(volume, forKey: .volume) }
-        if isMuted { try container.encode(isMuted, forKey: .isMuted) }
-    }
 }
 
 nonisolated struct RecordingClipTimeline: Codable, Equatable, Sendable {
@@ -154,22 +118,6 @@ nonisolated struct RecordingClipTimeline: Codable, Equatable, Sendable {
         guard safeDuration > 0 else { return RecordingClipTimeline(segments: []) }
         return RecordingClipTimeline(segments: [
             RecordingClipSegment(sourceStart: 0, sourceEnd: safeDuration)
-        ])
-    }
-
-    static func legacyTrim(
-        start: TimeInterval?,
-        end: TimeInterval?,
-        sourceDuration: TimeInterval
-    ) -> RecordingClipTimeline {
-        let safeDuration = max(0, sourceDuration.isFinite ? sourceDuration : 0)
-        let safeStart = min(max(start ?? 0, 0), safeDuration)
-        let safeEnd = min(max(end ?? safeDuration, safeStart), safeDuration)
-        guard safeEnd - safeStart >= RecordingClipSegment.minimumDuration else {
-            return full(sourceDuration: safeDuration)
-        }
-        return RecordingClipTimeline(segments: [
-            RecordingClipSegment(sourceStart: safeStart, sourceEnd: safeEnd)
         ])
     }
 

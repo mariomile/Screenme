@@ -1,8 +1,3 @@
-//
-//  AnnotationSwatch.swift
-//  Screendrop
-//
-
 import AppKit
 import SwiftUI
 
@@ -29,18 +24,6 @@ nonisolated struct AnnotationSwatch: Identifiable, Equatable, Hashable {
 
     var nsColor: NSColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
-    }
-
-    var numberedCircleTextNSColor: NSColor {
-        isLight ? .black : .white
-    }
-
-    var numberedCircleOutlineNSColor: NSColor {
-        isLight ? NSColor.black.withAlphaComponent(0.22) : NSColor.white.withAlphaComponent(0.42)
-    }
-
-    private var isLight: Bool {
-        (0.299 * red + 0.587 * green + 0.114 * blue) > 0.68
     }
 
     static let black = AnnotationSwatch("black", title: "Black", red: 0.02, green: 0.02, blue: 0.024)

@@ -1,6 +1,5 @@
 //
 //  StudioAudioComposer.swift
-//  Screendrop
 //
 //  Builds all the sound of a Studio project into a composition: each video
 //  clip's own sound (the recording's audio, or the soundtrack standing in

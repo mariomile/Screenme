@@ -1,6 +1,5 @@
 //
 //  RecordingPointerArtworkCapture.swift
-//  Screendrop
 //
 //  Converts AppKit-provided cursor images into the recording sidecar format.
 //  The sidecar always keeps what macOS showed; PointerShape stand-ins are
@@ -44,11 +43,6 @@ extension PointerArtwork {
 }
 
 extension PointerArtwork {
-    /// Whether this is the macOS pointing hand, or a browser's own link hand.
-    @MainActor
-    var isPointingHand: Bool {
-        imageData == SystemPointer.pointingHand || isBrowserHand
-    }
 }
 
 @MainActor

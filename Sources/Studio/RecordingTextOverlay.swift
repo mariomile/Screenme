@@ -1,6 +1,5 @@
 //
 //  RecordingTextOverlay.swift
-//  Screendrop
 //
 //  Text placed over a Studio recording: titles, callouts and labels, with
 //  the web editor's enter and exit animations (fade, slide, mask, grow,
@@ -219,16 +218,6 @@ nonisolated struct RecordingTextAnimation: Codable, Equatable, Hashable, Sendabl
         self.ease = ease
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        effect = try container.decodeIfPresent(Effect.self, forKey: .effect) ?? .none
-        duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0.5
-        unit = try container.decodeIfPresent(Unit.self, forKey: .unit) ?? .all
-        order = try container.decodeIfPresent(Order.self, forKey: .order) ?? .forward
-        delay = try container.decodeIfPresent(TimeInterval.self, forKey: .delay) ?? 0.05
-        ease = try container.decodeIfPresent(Ease.self, forKey: .ease) ?? .spring
-    }
-
     /// Seconds from the first of `count` units starting to the last finishing.
     func span(units count: Int) -> TimeInterval {
         Double(max(0, count - 1)) * (count > 1 ? delay : 0) + (effect == .none ? 0 : duration)
@@ -284,23 +273,6 @@ nonisolated struct RecordingTextOverlay: Identifiable, Codable, Equatable, Hasha
     init(start: TimeInterval, end: TimeInterval) {
         self.start = start
         self.end = end
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        end = try container.decode(TimeInterval.self, forKey: .end)
-        text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
-        center = try container.decodeIfPresent(CGPoint.self, forKey: .center) ?? CGPoint(x: 0.5, y: 0.5)
-        fontSize = try container.decodeIfPresent(Double.self, forKey: .fontSize) ?? 0.08
-        font = try container.decodeIfPresent(RecordingTextFont.self, forKey: .font) ?? .sans
-        color = try container.decodeIfPresent(RecordingOverlayColor.self, forKey: .color) ?? .white
-        isBold = try container.decodeIfPresent(Bool.self, forKey: .isBold) ?? true
-        hasBackground = try container.decodeIfPresent(Bool.self, forKey: .hasBackground) ?? false
-        backgroundColor = try container.decodeIfPresent(RecordingOverlayColor.self, forKey: .backgroundColor) ?? .black
-        animationIn = try container.decodeIfPresent(RecordingTextAnimation.self, forKey: .animationIn) ?? .init()
-        animationOut = try container.decodeIfPresent(RecordingTextAnimation.self, forKey: .animationOut) ?? .init()
     }
 
     func isActive(atSourceTime time: TimeInterval) -> Bool {

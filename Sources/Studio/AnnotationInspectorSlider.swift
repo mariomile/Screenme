@@ -1,8 +1,3 @@
-//
-//  AnnotationInspectorSlider.swift
-//  Screendrop
-//
-
 import AppKit
 import SwiftUI
 
@@ -16,15 +11,6 @@ struct InspectorValueFormat {
     let showsPositiveSign: Bool
     let step: CGFloat
     let acceptedSuffixes: [String]
-
-    static let integer = InspectorValueFormat(
-        multiplier: 1,
-        fractionDigits: 0,
-        suffix: "",
-        showsPositiveSign: false,
-        step: 1,
-        acceptedSuffixes: []
-    )
 
     static let pixels = InspectorValueFormat(
         multiplier: 1,
@@ -57,17 +43,6 @@ struct InspectorValueFormat {
             showsPositiveSign: signed,
             step: 1,
             acceptedSuffixes: ["degrees", "degree", "deg", "°"]
-        )
-    }
-
-    static func decimal(fractionDigits: Int) -> InspectorValueFormat {
-        InspectorValueFormat(
-            multiplier: 1,
-            fractionDigits: fractionDigits,
-            suffix: "",
-            showsPositiveSign: false,
-            step: step(forFractionDigits: fractionDigits),
-            acceptedSuffixes: []
         )
     }
 
@@ -155,13 +130,10 @@ struct InspectorSlider: View {
     private static let zeroDetentDistance: CGFloat = 4
     private static let valueWidth: CGFloat = 46
 
-    /// Round ends need more room beside the text; the value gives it up.
-    private var sidePadding: CGFloat { usesPills ? 12 : 8 }
+    private let sidePadding: CGFloat = 8
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.inspectorUsesCards) private var usesCards
-    @Environment(\.inspectorUsesPills) private var usesPills
     @FocusState private var focusedPart: FocusedPart?
     @State private var draftText = ""
     @State private var editingBaselineText = ""
@@ -187,10 +159,7 @@ struct InspectorSlider: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: usesPills ? InspectorMetrics.controlHeight / 2 : InspectorMetrics.fieldRadius,
-            style: .continuous
-        )
+        let shape = RoundedRectangle(cornerRadius: InspectorMetrics.fieldRadius, style: .continuous)
 
         HStack(spacing: 4) {
             scrubHandle
@@ -200,13 +169,7 @@ struct InspectorSlider: View {
         .frame(maxWidth: .infinity)
         // No focus ring: like every other control in the panel, the field
         // says it is in use with its fill, and typing shows a caret.
-        .background {
-            if usesCards {
-                valueTrack.clipShape(shape)
-            } else {
-                shape.fill(fieldFill)
-            }
-        }
+        .background { shape.fill(fieldFill) }
         .onHover { isHovering = $0 }
         .onAppear(perform: syncDraftText)
         .onDisappear {
@@ -288,7 +251,7 @@ struct InspectorSlider: View {
             .font(.inspectorNumeric)
             .foregroundStyle(.primary.opacity(0.85))
             .multilineTextAlignment(.trailing)
-            .frame(width: usesPills ? 38 : Self.valueWidth)
+            .frame(width: Self.valueWidth)
             .padding(.trailing, sidePadding)
             .frame(maxHeight: .infinity)
             .focused($focusedPart, equals: .value)
@@ -314,54 +277,6 @@ struct InspectorSlider: View {
             }
             .accessibilityLabel("\(title) value")
             .help("Enter an exact value for \(title)")
-    }
-
-    /// In a card the field shows where its value sits in the range: a
-    /// quiet fill up to it (from zero, on a signed range) and a short mark
-    /// at its end, so a row reads at a glance without reading the number.
-    private var valueTrack: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let span = fillSpan
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(fieldFill)
-                Rectangle()
-                    .fill(Color.primary.opacity(valueFillOpacity))
-                    .frame(width: max(0, (span.upper - span.lower) * width))
-                    .offset(x: span.lower * width)
-                Capsule()
-                    .fill(Color.primary.opacity(isActive ? 0.42 : 0.24))
-                    .frame(width: 2, height: 14)
-                    .position(
-                        x: min(max(span.mark * width, 4), max(width - 4, 4)),
-                        y: proxy.size.height / 2
-                    )
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private var valueFillOpacity: Double {
-        switch (colorScheme == .dark, isActive) {
-        case (true, true): 0.08
-        case (true, false): 0.055
-        case (false, true): 0.06
-        case (false, false): 0.04
-        }
-    }
-
-    /// The filled part of the track and the value's mark, as fractions of
-    /// the width. Non-finite ranges and values draw an empty track.
-    private var fillSpan: (lower: CGFloat, upper: CGFloat, mark: CGFloat) {
-        let span = range.upperBound - range.lowerBound
-        guard span.isFinite, span > 0, value.isFinite else { return (0, 0, 0) }
-        let mark = min(max((value - range.lowerBound) / span, 0), 1)
-        if range.lowerBound < 0, range.upperBound > 0 {
-            let zero = -range.lowerBound / span
-            return (min(zero, mark), max(zero, mark), mark)
-        }
-        return (0, mark, mark)
     }
 
     /// Hovered, scrubbed, or being typed into. A scrubber keeps keyboard
@@ -447,25 +362,13 @@ struct InspectorSlider: View {
     }
 }
 
-/// Lays two related fields side by side at equal widths, the way Sketch pairs
-/// X/Y and W/H.
 /// A scrub field alone on its row. Fields are always half the panel wide,
 /// so one without a partner sits in the left column of the grid rather
 /// than stretching across it.
 struct InspectorHalfField<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    @Environment(\.inspectorUsesCards) private var usesCards
 
     var body: some View {
-        // In a card every field is a full row, so there is no grid to keep.
-        if usesCards {
-            content()
-        } else {
-            pair
-        }
-    }
-
-    private var pair: some View {
         InspectorFieldPair {
             content()
         } trailing: {
@@ -476,18 +379,14 @@ struct InspectorHalfField<Content: View>: View {
     }
 }
 
+/// Lays two related fields side by side at equal widths, the way Sketch pairs
+/// X/Y and W/H.
 struct InspectorFieldPair<Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
-    @Environment(\.inspectorUsesCards) private var usesCards
 
     var body: some View {
-        // Cards stack the pair as two full rows: one label and one value
-        // per line, the way the rest of the card reads.
-        let layout = usesCards
-            ? AnyLayout(VStackLayout(spacing: InspectorMetrics.rowSpacing))
-            : AnyLayout(HStackLayout(spacing: InspectorMetrics.rowSpacing))
-        layout {
+        HStack(spacing: InspectorMetrics.rowSpacing) {
             leading()
                 .frame(maxWidth: .infinity)
             trailing()

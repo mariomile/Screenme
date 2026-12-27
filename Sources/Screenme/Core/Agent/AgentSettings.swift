@@ -200,7 +200,6 @@ extension AgentSetting {
         choice(Pref.recordingQuality, .recording, "Encoder quality of recordings and exports.", options: VideoQuality.allCases),
         integer(Pref.recordingCountdown, .recording, "Seconds counted down before a recording starts; 0 none.", options: [0, 3, 5, 10]),
         bool(Pref.recordingShowCursor, .recording, "Shows the pointer in recordings."),
-        bool(Pref.recordingSmoothCursor, .recording, "Smooths the pointer's movement in the finished video."),
         bool(Pref.recordingHighlightClicks, .recording, "Shows a ring where you click."),
         bool(Pref.recordingShowKeystrokes, .recording, "Shows the keys you press."),
         bool(Pref.recordingMicrophone, .recording, "Records the microphone."),

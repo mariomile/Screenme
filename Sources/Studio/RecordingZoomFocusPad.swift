@@ -1,8 +1,3 @@
-//
-//  RecordingZoomFocusPad.swift
-//  Screendrop
-//
-
 import SwiftUI
 
 /// A direct-manipulation editor for a fixed zoom cue's normalized source

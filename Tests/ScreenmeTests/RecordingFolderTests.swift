@@ -41,7 +41,7 @@ final class RecordingFolderTests: PrefsSandboxTestCase {
     func testAStoppedRecordingIsOneFileWithItsTracksHiddenBesideIt() async throws {
         let folder = try await running("Take.mp4")
         try folder.deliver()
-        await folder.completeManifest()
+        await folder.completeManifest(marks: [])
 
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(at: captures, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
             .map(\.lastPathComponent), ["Take.mp4"])
@@ -60,14 +60,24 @@ final class RecordingFolderTests: PrefsSandboxTestCase {
         XCTAssertFalse(exists(folder.url))
     }
 
-    func testTheTracksFollowTheFileTheRecordingWasRenderedInto() async throws {
-        let folder = try await running("Take.mp4")
-        let rendered = captures.appendingPathComponent("Rendered.mp4")
-        try FileManager.default.moveItem(at: folder.video, to: rendered)
-        folder.follow(rendered)
-        XCTAssertTrue(exists(RecordingFolder(capture: rendered).screen))
-        XCTAssertFalse(exists(folder.url))
-        XCTAssertFalse(exists(RecordingFolder(capture: rendered).events))
+    /// A recording without separate tracks is its own screen track, made once: the edits kept beside it stay.
+    func testARecordingWithoutTracksGetsAFolderForTheEditorOnce() async throws {
+        let recording = try await running("Take.mp4", tracks: false)
+        try recording.deliver()
+        let events = RecordingEvents(width: 160, height: 90, events: [
+            RecordingEvent(time: 0.5, action: .drawing(.pen, .red, box: .init(x: 1, y: 1, width: 5, height: 5), tip: nil)),
+            .pin(2, at: CGPoint(x: 1, y: 1), time: 1),
+        ])
+        let folder = try await RecordingFolder.forEditing(recording.capture, events: events)
+        XCTAssertTrue(exists(folder.screen))
+        XCTAssertTrue(exists(folder.capture))
+        let manifest = try CaptureManifest.decoder.decode(CaptureManifest.self, from: Data(contentsOf: folder.manifest))
+        XCTAssertEqual(manifest.marks, [.init(time: 0.5, note: "Drawing"), .init(time: 1, note: "Pin 2")])
+
+        let edits = folder.url.appendingPathComponent("edit.json")
+        try Data("{}".utf8).write(to: edits)
+        _ = try await RecordingFolder.forEditing(recording.capture, events: events)
+        XCTAssertTrue(exists(edits))
     }
 
     @MainActor
@@ -78,6 +88,7 @@ final class RecordingFolderTests: PrefsSandboxTestCase {
         XCTAssertTrue(exists(folder.capture))
         XCTAssertTrue(exists(folder.screen))
         XCTAssertEqual(RecordingEvents.events(for: recovered[0].url), events)
+        XCTAssertTrue(exists(folder.input), "the editor draws the pointer from it")
         let again = await RecordingFolder.recover(in: captures)
         XCTAssertTrue(again.isEmpty, "a finished recording is left alone")
     }

@@ -38,10 +38,14 @@ enum Transcription {
         return SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }
     }
 
+    static var spokenLanguage: Locale {
+        let language = Prefs[Pref.speechLanguage]
+        return language.isEmpty ? .current : Locale(identifier: language)
+    }
+
     static func transcribe(_ audio: URL) async throws -> Transcript {
         guard await authorize() else { throw Failure.notAllowed }
-        let language = Prefs[Pref.speechLanguage]
-        let spoken = language.isEmpty ? Locale.current : Locale(identifier: language)
+        let spoken = spokenLanguage
         if SpeechTranscriber.isAvailable,
            let locale = await SpeechTranscriber.supportedLocale(equivalentTo: spoken) {
             return try await analyze(audio, locale: locale)

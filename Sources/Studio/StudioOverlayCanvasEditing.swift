@@ -1,6 +1,5 @@
 //
 //  StudioOverlayCanvasEditing.swift
-//  Screendrop
 //
 //  Text and pixelated regions on the Studio canvas. Text is drawn by the
 //  same Core Text routine the exporter uses, through a Canvas; regions are

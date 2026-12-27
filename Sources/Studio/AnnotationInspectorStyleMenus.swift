@@ -1,8 +1,3 @@
-//
-//  AnnotationInspectorStyleMenus.swift
-//  Screendrop
-//
-
 import AppKit
 import SwiftUI
 

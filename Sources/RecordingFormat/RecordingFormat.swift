@@ -46,6 +46,14 @@ nonisolated struct CaptureManifest: Codable, Sendable, Equatable {
     var pressEffectsBaked: Bool?
     var pressEffectsEnabled: Bool?
 
+    /// The pins and drawings made while recording, for the timeline.
+    var marks: [Mark]?
+
+    struct Mark: Codable, Sendable, Equatable {
+        var time: TimeInterval
+        var note: String
+    }
+
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

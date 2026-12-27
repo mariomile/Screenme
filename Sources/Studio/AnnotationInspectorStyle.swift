@@ -1,6 +1,5 @@
 //
 //  AnnotationInspectorStyle.swift
-//  Screendrop
 //
 //  Shared design system for the annotation editor inspector. Every section is
 //  built from these primitives so the panel reads as one consistent control:
@@ -35,17 +34,11 @@ enum InspectorMetrics {
     static let sliderHeight: CGFloat = controlHeight
     /// Corner radius for fields and segmented tracks.
     static let fieldRadius: CGFloat = 8
-    static let sliderRadius: CGFloat = fieldRadius
-    /// Shared inner inset for compound controls such as segmented pickers,
-    /// tool grids, and placement surfaces.
-    static let controlInset: CGFloat = 2
     /// Corner radius for square tiles (swatches, tool cells, wallpapers).
     static let tileRadius: CGFloat = 6
 
     /// Fixed width for left-aligned row labels so values line up.
     static let labelColumnWidth: CGFloat = 58
-    /// Radius for inset list surfaces (subtitle list, transcript).
-    static let listRadius: CGFloat = 8
 
     /// Inspector column widths shared by every editor.
     static let columnMinWidth: CGFloat = 260
@@ -53,8 +46,8 @@ enum InspectorMetrics {
     static let columnMaxWidth: CGFloat = 440
 }
 
-/// Studio's grouped inspector: each section is a card on a recessed panel,
-/// its fields inset concentrically inside it.
+/// The script pane's cards on a recessed panel, their fields inset
+/// concentrically inside them.
 enum InspectorCardMetrics {
     /// From a card's edge to the fields inside it.
     static let inset: CGFloat = 8
@@ -98,7 +91,6 @@ enum InspectorControlPalette {
 
     static var hoverFill: Color { Palette.hoverFill.opacity(0.6) }
     static var border: Color { Palette.hairline }
-    static var selectedForeground: Color { Palette.label }
     /// The ring around a selected swatch or tile.
     static var selectionRing: Color { Palette.accent }
 
@@ -116,8 +108,6 @@ enum InspectorControlPalette {
 // MARK: - Typography
 
 extension Font {
-    /// Section title, e.g. "Background". Title-case, quietly prominent.
-    static let inspectorSectionHeader = Font.system(size: 11, weight: .semibold)
     /// Field / row label, e.g. "Color".
     static let inspectorLabel = Font.system(size: 11, weight: .regular)
     /// Value text rendered inside or beside a field.
@@ -135,13 +125,11 @@ extension Font {
 /// menus, steppers and pickers share one silhouette.
 private struct InspectorFieldChrome: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.inspectorUsesPills) private var usesPills
     var height: CGFloat?
     var cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
-        let cornerRadius = usesPills ? InspectorMetrics.controlHeight / 2 : cornerRadius
-        return content
+        content
             .frame(height: height)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -159,20 +147,6 @@ extension View {
     ) -> some View {
         modifier(InspectorFieldChrome(height: height, cornerRadius: cornerRadius))
     }
-}
-
-// MARK: - List style
-
-extension EnvironmentValues {
-    /// Studio's grouped list: section titles a size up, and a folded
-    /// section's summary set against the trailing edge, before its switch.
-    /// Other inspectors keep the compact header.
-    @Entry var inspectorUsesListHeaders = false
-    /// Sections draw as cards, and rows as full-width fields.
-    @Entry var inspectorUsesCards = false
-    /// Fields and segments draw as pills. For Studio's glass tool row, where
-    /// they sit among round buttons inside a capsule.
-    @Entry var inspectorUsesPills = false
 }
 
 private struct InspectorCardSurface: ViewModifier {
@@ -255,8 +229,6 @@ struct InspectorSection<Content: View, Accessory: View>: View {
 
     @State private var isHeaderHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.inspectorUsesListHeaders) private var usesListHeaders
-    @Environment(\.inspectorUsesCards) private var usesCards
 
     private var showsContent: Bool {
         (isOn?.wrappedValue ?? true) && (isExpanded?.wrappedValue ?? true)
@@ -268,114 +240,6 @@ struct InspectorSection<Content: View, Accessory: View>: View {
     }
 
     var body: some View {
-        if usesCards {
-            cardBody
-        } else {
-            listBody
-        }
-    }
-
-    // MARK: Card
-
-    private var cardBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardHeader
-
-            if showsContent {
-                content()
-                    .padding(.horizontal, InspectorCardMetrics.inset)
-                    .padding(.bottom, InspectorCardMetrics.inset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Revealed by the card's edge as it grows, and faded
-                    // with it, so nothing pops in at full strength.
-                    .transition(.opacity)
-            }
-        }
-        .inspectorCard()
-    }
-
-    /// Title on the leading edge; the folded summary, any action, the
-    /// feature's switch and the fold chevron in one trailing column, so
-    /// switches line up from card to card.
-    private var cardHeader: some View {
-        HStack(spacing: 8) {
-            Button(action: toggleExpansion) {
-                HStack(spacing: 6) {
-                    if let symbol {
-                        Image(systemName: symbol)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Palette.highlight)
-                    }
-
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Palette.label)
-                        .lineLimit(1)
-                        .fixedSize()
-
-                    Spacer(minLength: 8)
-
-                    if let summary, !showsContent {
-                        Text(summary)
-                            .font(.inspectorLabel)
-                            .foregroundStyle(Palette.secondaryLabel)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: InspectorCardMetrics.headerHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .allowsHitTesting(canExpand)
-            .accessibilityLabel(title)
-            .accessibilityValue(summary ?? "")
-            .accessibilityHint(canExpand ? (showsContent ? "Collapse" : "Expand") : "")
-            .accessibilityAddTraits(.isHeader)
-
-            accessory()
-
-            if let isOn {
-                InspectorToggle(
-                    toggleTitle.isEmpty ? title : toggleTitle,
-                    isOn: Binding(
-                        get: { isOn.wrappedValue },
-                        set: { value in
-                            withAnimation(.foldIfAllowed) {
-                                isOn.wrappedValue = value
-                                // Turning a feature on opens it, to show
-                                // what it does; off folds it away.
-                                isExpanded?.wrappedValue = value
-                            }
-                        }
-                    ),
-                    size: .small
-                )
-            }
-
-            if isExpanded != nil {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isHeaderHovering ? Palette.secondaryLabel : Palette.tertiaryLabel)
-                    .rotationEffect(.degrees(showsContent ? 0 : -90))
-                    .frame(width: 14, height: InspectorCardMetrics.headerHeight)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: toggleExpansion)
-                    // Kept in place while off, so the switches stay in line.
-                    .opacity(canExpand ? 1 : 0)
-                    .allowsHitTesting(canExpand)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 10)
-        .onHover { isHeaderHovering = $0 }
-    }
-
-    // MARK: List
-
-    private var listBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
 
@@ -406,7 +270,7 @@ struct InspectorSection<Content: View, Accessory: View>: View {
                     }
 
                     Text(title)
-                        .font(usesListHeaders ? .system(size: 12, weight: .medium) : .inspectorSectionHeader)
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(titleColor)
                         .fixedSize()
 
@@ -423,9 +287,7 @@ struct InspectorSection<Content: View, Accessory: View>: View {
                             .accessibilityHidden(true)
                     }
 
-                    if usesListHeaders {
-                        Spacer(minLength: 8)
-                    }
+                    Spacer(minLength: 8)
 
                     if let summary, !showsContent {
                         Text(summary)
@@ -434,10 +296,6 @@ struct InspectorSection<Content: View, Accessory: View>: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .transition(.opacity)
-                    }
-
-                    if !usesListHeaders {
-                        Spacer(minLength: 0)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 24)
@@ -470,14 +328,10 @@ struct InspectorSection<Content: View, Accessory: View>: View {
         .onHover { isHeaderHovering = $0 }
     }
 
+    /// Every title stays readable; the summary and the switch say whether
+    /// the section is folded or off.
     private var titleColor: Color {
-        // In a grouped list every title stays readable; the summary and the
-        // switch say whether it is folded or off.
-        if usesListHeaders { return Palette.label.opacity(0.9) }
-        if showsContent || (isExpanded != nil && isHeaderHovering) {
-            return Palette.label.opacity(0.95)
-        }
-        return Palette.secondaryLabel
+        Palette.label.opacity(0.9)
     }
 
     private func toggleExpansion() {
@@ -558,9 +412,8 @@ struct InspectorResetButton: View {
     }
 }
 
-/// Screendrop's one on/off switch: an ink track with a knob that springs
-/// across. Inspectors use the small size in section headers; Settings forms
-/// get the regular size through `.toggleStyle(.ink)`.
+/// The one on/off switch: an ink track with a knob that springs
+/// across, in a small and a regular size.
 struct InspectorToggle: View {
     enum Size {
         case small
@@ -632,48 +485,16 @@ struct InspectorToggle: View {
     }
 }
 
-/// The app's accent switch as a form toggle: the label on the leading edge, the
-/// switch trailing, the way a native switch sits in a grouped form.
-struct InkSwitchToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            configuration.label
-                .frame(maxWidth: .infinity, alignment: .leading)
-            InspectorToggle("", isOn: configuration.$isOn, size: .regular)
-                .accessibilityHidden(true)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(configuration.isOn ? "On" : "Off")
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityAction { configuration.isOn.toggle() }
-    }
-}
-
-extension ToggleStyle where Self == InkSwitchToggleStyle {
-    static var ink: InkSwitchToggleStyle { InkSwitchToggleStyle() }
-}
-
 /// A labelled on/off row inside a section body.
 struct InspectorToggleRow: View {
     let title: String
     @Binding var isOn: Bool
-    @Environment(\.inspectorUsesCards) private var usesCards
-
     init(_ title: String, isOn: Binding<Bool>) {
         self.title = title
         self._isOn = isOn
     }
 
     var body: some View {
-        if usesCards {
-            InspectorSwitchField(title, isOn: $isOn)
-        } else {
-            listRow
-        }
-    }
-
-    private var listRow: some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.inspectorLabel)
@@ -850,10 +671,9 @@ struct InspectorSegmented<Option: Hashable, Label: View>: View {
 
     @State private var hoveredOption: Option?
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.inspectorUsesPills) private var usesPills
 
     private var radius: CGFloat {
-        usesPills ? height / 2 : min(InspectorMetrics.fieldRadius, height / 2)
+        min(InspectorMetrics.fieldRadius, height / 2)
     }
 
     private static var inset: CGFloat { 3 }

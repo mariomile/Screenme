@@ -1,6 +1,5 @@
 //
 //  RecordingCompositionBuilder.swift
-//  Screendrop
 //
 //  Shared gap-closing composition used by Studio playback and export.
 //

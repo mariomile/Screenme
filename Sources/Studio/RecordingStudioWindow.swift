@@ -1,16 +1,9 @@
 //
 //  RecordingStudioWindow.swift
-//  Screendrop
 //
-//  The recording studio: the picture, one row of glass tools, and the
-//  timeline, on a flat ground tinted from the video's own background. There
-//  is no sidebar. What you want to change you click: the background, the
-//  window's edge, a zoom's frame are all worked on the picture itself, and
-//  the row under it holds the controls of whatever is in hand.
-//
-//  Liquid Glass is the layer of controls and nothing else: the toolbar, the
-//  tool row, the settings panel and the crop bar float; the picture and the
-//  timeline are content and stay plain. No surface has a gradient.
+//  The editor for one recording folder, and the canvas it draws. Liquid
+//  Glass is the layer of controls and nothing else; the picture and the
+//  timeline are content and stay plain.
 //
 
 import AppKit
@@ -19,33 +12,43 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VideoToolbox
 
-/// The editor for one recording folder.
-public struct RecordingStudioWindow: View {
-    let url: URL
+/// The editor for one recording folder. Edits keep themselves in `edit.json`
+/// inside it.
+struct RecordingStudioWindow: View {
+    let folder: URL
+    let title: String
 
-    public init(url: URL) {
-        self.url = url
+    init(folder: URL, title: String) {
+        self.folder = folder
+        self.title = title
     }
 
     @State private var model: RecordingStudioModel?
 
-    public var body: some View {
+    var body: some View {
         Group {
             if let model {
-                ClassicRecordingStudioContent(model: model)
+                RecordingStudioContent(model: model)
             } else {
                 ProgressView()
                     .frame(minWidth: 900, minHeight: 600)
             }
         }
-        .task(id: url) {
+        .task(id: folder) {
             model?.teardown()
-            let newModel = RecordingStudioModel(url: url)
+            let newModel = RecordingStudioModel(folder: folder, title: title)
             model = newModel
             await newModel.load()
             guard !Task.isCancelled else {
                 newModel.teardown()
                 return
+            }
+            if let error = newModel.unreadableEditsError {
+                FailureAlert.present(
+                    message: "The edits of this recording could not be read",
+                    error: error,
+                    detail: "It opens as if it was never edited. The old edits are kept in its folder."
+                )
             }
             if model === newModel, newModel.isLoaded {
                 newModel.transcribeAutomaticallyIfNeeded()
@@ -117,9 +120,6 @@ struct StudioCanvasComposition: View {
     @Bindable var model: RecordingStudioModel
     let canvasSize: CGSize
     let isEditingVideoCrop: Bool
-    /// The classic layout only aims a zoom on the picture; its size is set
-    /// in the sidebar.
-    var usesClassicZoomTarget = false
 
     private struct LayoutMorph: Equatable {
         let id = UUID()
@@ -151,7 +151,16 @@ struct StudioCanvasComposition: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var baseLayout: RecordingStudioLayout {
-        guard isEditingVideoCrop else { return .studioCanvas(for: model, size: canvasSize) }
+        guard isEditingVideoCrop else {
+            return RecordingStudioLayout.make(
+                canvasSize: canvasSize,
+                style: model.style,
+                usesUniformPadding: model.exportAspect == .original,
+                contentAspect: model.previewContentAspect,
+                contentMode: model.previewContentMode,
+                contentCropRect: model.videoCropRect
+            )
+        }
         return RecordingStudioLayout.make(
             canvasSize: canvasSize,
             style: model.style,
@@ -282,15 +291,9 @@ struct StudioCanvasComposition: View {
                 }
 
                 if let zoomTarget, layout.screenOpacity > 0.5 {
-                    if usesClassicZoomTarget {
-                        ClassicStudioZoomTargetOverlay(
-                            model: model, cue: zoomTarget, layout: layout, canvasSize: canvasSize
-                        )
-                    } else {
-                        StudioZoomTargetOverlay(
-                            model: model, cue: zoomTarget, layout: layout, canvasSize: canvasSize
-                        )
-                    }
+                    StudioZoomTargetOverlay(
+                        model: model, cue: zoomTarget, layout: layout, canvasSize: canvasSize
+                    )
                 }
 
                 // Regions and texts can be picked and arranged while paused;

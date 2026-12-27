@@ -1,6 +1,5 @@
 //
 //  RecordingViewportTimeline.swift
-//  Screendrop
 //
 //  Deterministic virtual-camera planning for screen recordings. Zoom cues
 //  are editable project data; this file resolves those cues against the
@@ -23,12 +22,6 @@ nonisolated enum ZoomAnchorMode: String, Codable, CaseIterable, Sendable {
     /// Frame an explicit normalized point selected by the user.
     case pinnedAnchor
 
-    /// Unknown and legacy experimental modes preserve the current project's
-    /// pointer-follow behavior instead of silently changing saved edits.
-    init(from decoder: any Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = ZoomAnchorMode(rawValue: raw) ?? .pointerAnchor
-    }
 }
 
 nonisolated struct ZoomCue: Identifiable, Codable, Equatable, Sendable {
@@ -75,49 +68,6 @@ nonisolated struct ZoomCue: Identifiable, Codable, Equatable, Sendable {
 
     var duration: TimeInterval {
         max(0, end - start)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case start
-        case end
-        case zoom
-        case anchorMode
-        case pinnedPoint
-        case boundsBias
-        case isEnabled
-        case isImplicit
-        case skipsEasing
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        end = try container.decode(TimeInterval.self, forKey: .end)
-        zoom = try container.decodeIfPresent(Double.self, forKey: .zoom) ?? 2
-        anchorMode = try container.decodeIfPresent(ZoomAnchorMode.self, forKey: .anchorMode) ?? .pointerAnchor
-        let decodedPoint = try container.decodeIfPresent(CGPoint.self, forKey: .pinnedPoint)
-            ?? CGPoint(x: 0.5, y: 0.5)
-        pinnedPoint = Self.normalized(decodedPoint)
-        boundsBias = Self.unit(try container.decodeIfPresent(Double.self, forKey: .boundsBias) ?? 0.25)
-        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        isImplicit = try container.decodeIfPresent(Bool.self, forKey: .isImplicit) ?? false
-        skipsEasing = try container.decodeIfPresent(Bool.self, forKey: .skipsEasing) ?? false
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(start, forKey: .start)
-        try container.encode(end, forKey: .end)
-        try container.encode(zoom, forKey: .zoom)
-        try container.encode(anchorMode, forKey: .anchorMode)
-        try container.encode(Self.normalized(pinnedPoint), forKey: .pinnedPoint)
-        try container.encode(Self.unit(boundsBias), forKey: .boundsBias)
-        try container.encode(isEnabled, forKey: .isEnabled)
-        try container.encode(isImplicit, forKey: .isImplicit)
-        try container.encode(skipsEasing, forKey: .skipsEasing)
     }
 
     private static func normalized(_ point: CGPoint) -> CGPoint {

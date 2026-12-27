@@ -1,6 +1,5 @@
 //
 //  StudioAudioEngine.swift
-//  Screendrop
 //
 //  The rules that keep sound and picture together in Studio. Pure values:
 //  no players, no files.
@@ -60,23 +59,6 @@ nonisolated struct RecordingAudioSync: Codable, Equatable, Sendable {
     init(spans: [Span], offset: TimeInterval = 0) {
         self.spans = spans.sorted { $0.sourceStart < $1.sourceStart }
         self.offset = offset
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case spans
-        case offset
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        spans = try container.decode([Span].self, forKey: .spans).sorted { $0.sourceStart < $1.sourceStart }
-        offset = try container.decodeIfPresent(TimeInterval.self, forKey: .offset) ?? 0
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(spans, forKey: .spans)
-        if offset != 0 { try container.encode(offset, forKey: .offset) }
     }
 
     /// The soundtrack laid flat over a cut from its first frame, which is

@@ -1,8 +1,7 @@
 //
-//  ClassicStudioInspector.swift
-//  Screendrop
+//  StudioInspector.swift
 //
-//  The classic Studio layout's sidebar: one list of settings, and a page of
+//  The Studio sidebar: one list of settings, and a page of
 //  its own for whatever is selected on the timeline.
 //
 
@@ -13,7 +12,7 @@ import UniformTypeIdentifiers
 
 /// What the inspector is showing, so the scroll position starts over when
 /// it changes.
-private enum ClassicStudioInspectorContent: Hashable {
+private enum StudioInspectorContent: Hashable {
     case look
     case zoom(UUID)
     case layout(UUID)
@@ -23,7 +22,7 @@ private enum ClassicStudioInspectorContent: Hashable {
     case audio(UUID)
 }
 
-struct ClassicStudioInspector: View {
+struct StudioInspector: View {
     @Bindable var model: RecordingStudioModel
     @State private var wallpaperStore = AnnotationWallpaperStore.shared
     @State private var stylePresetStore = RecordingStudioStylePresetStore.shared
@@ -39,11 +38,6 @@ struct ClassicStudioInspector: View {
     @AppStorage("StudioInspectorOpenCards") private var openSectionNames = SectionID.frame.rawValue
     @AppStorage(StudioScriptPaneMetrics.openKey) private var isScriptPaneOpen = false
     @Environment(\.colorScheme) private var colorScheme
-
-    /// Cards (rounded groups on a recessed panel, one full-width row per
-    /// control) or the plain list: bare section headers on the panel, with
-    /// related fields paired two to a row. Settings → Experimental.
-    @AppStorage(StudioPreferences.studioCardInspectorKey) private var usesCards = false
 
     var body: some View {
         ScrollView(.vertical) {
@@ -78,10 +72,7 @@ struct ClassicStudioInspector: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(.top, usesCards ? InspectorCardMetrics.margin : 0)
             .padding(.bottom, 12)
-            .environment(\.inspectorUsesCards, usesCards)
-            .environment(\.inspectorUsesListHeaders, !usesCards)
         }
         // Each page opens at its top.
         .id(content)
@@ -122,7 +113,7 @@ struct ClassicStudioInspector: View {
     }
 
     /// A selected zoom wins: clicking one is always a request to edit it.
-    private var content: ClassicStudioInspectorContent {
+    private var content: StudioInspectorContent {
         if let cue = model.selectedCue { return .zoom(cue.id) }
         if let cue = model.selectedLayoutCue { return .layout(cue.id) }
         if let text = model.selectedText { return .text(text.id) }
@@ -144,7 +135,7 @@ struct ClassicStudioInspector: View {
     /// summary; a feature that is off is one line with its switch.
     @ViewBuilder
     private var lookPage: some View {
-        VStack(alignment: .leading, spacing: usesCards ? InspectorCardMetrics.spacing : 0) {
+        VStack(alignment: .leading, spacing: 0) {
             canvasSection
             frameSection
             borderSection
@@ -186,26 +177,16 @@ struct ClassicStudioInspector: View {
     }
 
     /// The saved look and the canvas shape. Always open: it is two rows.
-    @ViewBuilder
     private var canvasSection: some View {
-        if usesCards {
-            InspectorSection("Canvas") {
-                VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
-                    RecordingStudioStyleStrip(model: model, presetStore: stylePresetStore)
-                    canvasControls
-                }
-            }
-        } else {
-            // Heads the list without a title, as the look it sets is the
-            // first thing the panel is about.
-            VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
-                RecordingStudioStyleStrip(model: model, presetStore: stylePresetStore)
-                canvasControls
-            }
-            .padding(.horizontal, InspectorMetrics.horizontalPadding)
-            .padding(.top, 12)
-            .padding(.bottom, 2)
+        // Heads the list without a title, as the look it sets is the
+        // first thing the panel is about.
+        VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
+            RecordingStudioStyleStrip(model: model, presetStore: stylePresetStore)
+            canvasControls
         }
+        .padding(.horizontal, InspectorMetrics.horizontalPadding)
+        .padding(.top, 12)
+        .padding(.bottom, 2)
     }
 
     private var frameSection: some View {
@@ -579,8 +560,8 @@ struct ClassicStudioInspector: View {
                 }
             }
         }
-        .padding(.horizontal, usesCards ? InspectorCardMetrics.margin + 2 : InspectorMetrics.horizontalPadding)
-        .padding(.top, usesCards ? 0 : 10)
+        .padding(.horizontal, InspectorMetrics.horizontalPadding)
+        .padding(.top, 10)
         .padding(.bottom, 4)
     }
 
@@ -591,22 +572,12 @@ struct ClassicStudioInspector: View {
         isActive: Bool = true,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        if usesCards {
-            content()
-                .padding(InspectorCardMetrics.inset)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .disabled(!isActive)
-                .opacity(isActive ? 1 : 0.45)
-                .inspectorCard()
-                .padding(.top, 6)
-        } else {
-            content()
-                .padding(.horizontal, InspectorMetrics.horizontalPadding)
-                .padding(.top, InspectorMetrics.headerSpacing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .disabled(!isActive)
-                .opacity(isActive ? 1 : 0.45)
-        }
+        content()
+            .padding(.horizontal, InspectorMetrics.horizontalPadding)
+            .padding(.top, InspectorMetrics.headerSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!isActive)
+            .opacity(isActive ? 1 : 0.45)
     }
 
     private var audioSection: some View {
@@ -712,27 +683,6 @@ struct ClassicStudioInspector: View {
                     model.style.camera.layout = layout
                 } else {
                     withAnimation(.morphQuickIfAllowed) { model.style.camera.layout = layout }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: InspectorMetrics.groupLabelSpacing) {
-                InspectorGroupLabel("Touch up")
-                InspectorFieldPair {
-                    InspectorSlider(
-                        "Face light",
-                        value: $model.style.camera.beauty.faceLight,
-                        range: 0...1,
-                        format: .percent()
-                    )
-                    .help("Brightens the face's shadows and midtones, like a soft light in front of you")
-                } trailing: {
-                    InspectorSlider(
-                        "Smooth",
-                        value: $model.style.camera.beauty.skinSmoothing,
-                        range: 0...1,
-                        format: .percent()
-                    )
-                    .help("Heals blemishes first, then evens out skin, keeping eyes, brows and lips sharp")
                 }
             }
         }
@@ -918,13 +868,7 @@ struct ClassicStudioInspector: View {
                     .help("Fade the pointer out as you start typing, until it moves again")
             }
 
-            if usesCards {
-                cursorSizeSlider
-                if model.canShowPressEffects {
-                    InspectorToggleRow("Highlight clicks", isOn: $model.showsClickEffects)
-                        .help("Highlight each click with a ring")
-                }
-            } else if model.canShowPressEffects {
+            if model.canShowPressEffects {
                 InspectorFieldPair {
                     cursorSizeSlider
                 } trailing: {
@@ -1101,26 +1045,16 @@ struct ClassicStudioInspector: View {
         )
         .disabled(clip.isMuted)
 
-        if usesCards {
+        InspectorFieldPair {
             volume
-
-            InspectorToggleRow("Mute", isOn: Binding(
-                get: { clip.isMuted },
-                set: { if $0 != clip.isMuted { model.toggleClipMuted(id: clip.id) } }
-            ))
-            .help("Silence this clip's own sound (V)")
-        } else {
-            InspectorFieldPair {
-                volume
-            } trailing: {
-                InspectorActionButton(
-                    clip.isMuted ? "Unmute" : "Mute",
-                    systemImage: clip.isMuted ? "speaker.slash.fill" : "speaker.wave.2"
-                ) {
-                    model.toggleClipMuted(id: clip.id)
-                }
-                .help("Silence this clip's own sound (V)")
+        } trailing: {
+            InspectorActionButton(
+                clip.isMuted ? "Unmute" : "Mute",
+                systemImage: clip.isMuted ? "speaker.slash.fill" : "speaker.wave.2"
+            ) {
+                model.toggleClipMuted(id: clip.id)
             }
+            .help("Silence this clip's own sound (V)")
         }
 
         InspectorActionButton("Detach Audio", systemImage: "waveform.badge.minus") {
@@ -1271,13 +1205,7 @@ struct ClassicStudioInspector: View {
                     .transition(.blurPop)
             }
 
-            if usesCards {
-                if model.hasAudio {
-                    InspectorSlider("Master volume", value: $model.audioVolume, range: 0...2, format: .percent())
-                        .help("The level of the whole video's sound, on top of each clip's own volume")
-                }
-                if model.replacementAudio != nil { soundtrackSyncSlider }
-            } else if model.replacementAudio != nil {
+            if model.replacementAudio != nil {
                 // A replaced soundtrack's sync sits beside the volume: both
                 // are levels of the video's own sound.
                 InspectorFieldPair {
@@ -1490,7 +1418,7 @@ struct ClassicStudioInspector: View {
     }
 
     /// A soundtrack's file name without the extension or the
-    /// `Screendrop_<timestamp>_<id>` stem a round trip through export leaves
+    /// `Screenme_<timestamp>_<id>` stem a round trip through export leaves
     /// on it, so the chip names what the file is rather than when it was
     /// made. The full name stays in the tooltip.
     static func soundtrackTitle(_ fileName: String) -> String {
@@ -1518,8 +1446,6 @@ struct ClassicStudioInspector: View {
     }
 
     private var sidebarBackground: Color {
-        usesCards
-            ? InspectorControlPalette.groupedBackground
-            : InspectorControlPalette.panelBackground(for: colorScheme)
+        InspectorControlPalette.panelBackground(for: colorScheme)
     }
 }

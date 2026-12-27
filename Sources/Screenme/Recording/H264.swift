@@ -1,7 +1,13 @@
 import AVFoundation
 import VideoToolbox
 
-/// The one encoder configuration: H.264 for recordings, H.264 or HEVC for exports from the video editor.
+enum VideoCodec {
+    case h264, hevc
+
+    var type: AVVideoCodecType { self == .h264 ? .h264 : .hevc }
+}
+
+/// The one encoder configuration of a recording: H.264 for the video, HEVC for its separate tracks.
 enum H264 {
     /// Writer settings for a `width` x `height` video at `fps`.
     /// `realTime` is live capture: frame reordering is off, so every frame leaves the encoder as soon as it arrives.

@@ -1,64 +1,38 @@
 //
 //  RecordingExportOptions.swift
-//  Screendrop
 //
 //  Export settings are asked for at the moment of export rather than parked
-//  in a collapsed inspector section nobody opens. Mirrors the share flow in
-//  CloudUploadOptions.swift: a button opens a small options popover, and
-//  confirming remembers the choice as the default for next time.
+//  in a collapsed inspector section nobody opens: a button opens a small
+//  options popover, and confirming remembers the choice as the default for
+//  the next recording.
 //
 
 import SwiftUI
 
-/// Remembers the last-confirmed export settings: every Export popover opens
-/// on them, whichever recording it is, so audio, codec, resolution, frame
-/// rate and format follow the user from one export to the next. A project's
-/// own saved settings are only the fallback before anything was confirmed.
+/// Remembers the last-confirmed export settings, so a recording that was
+/// never exported starts from them.
 enum RecordingExportPreferences {
     private static let settingsKey = "recordingExportDefaultSettings"
-    /// Set once the remembered codec has moved to the HEVC default.
-    private static let hevcDefaultKey = "recordingExportDefaultsMovedToHEVC"
-
-    /// What the Export popover opens on for a project whose own settings
-    /// are `projectSettings`.
-    static func settingsForNextExport(
-        projectSettings: VideoCompressionSettings
-    ) -> VideoCompressionSettings {
-        UserDefaults.standard.data(forKey: settingsKey) == nil ? projectSettings : lastSettings
-    }
 
     static var lastSettings: VideoCompressionSettings {
         get {
-            guard let data = UserDefaults.standard.data(forKey: settingsKey),
-                  var decoded = try? JSONDecoder().decode(
-                    VideoCompressionSettings.self,
-                    from: data
-                  ) else {
+            guard let data = StudioHost.defaults.data(forKey: settingsKey),
+                  let decoded = try? JSONDecoder().decode(VideoCompressionSettings.self, from: data) else {
                 return VideoCompressionSettings()
-            }
-            // H.264 was remembered when it was the only default. Move it
-            // to HEVC once; choosing H.264 again afterwards sticks.
-            if !UserDefaults.standard.bool(forKey: hevcDefaultKey) {
-                UserDefaults.standard.set(true, forKey: hevcDefaultKey)
-                if decoded.codec == .h264 {
-                    decoded.codec = .hevc
-                    lastSettings = decoded
-                }
             }
             return decoded
         }
         set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
-            UserDefaults.standard.set(data, forKey: settingsKey)
+            StudioHost.defaults.set(data, forKey: settingsKey)
         }
     }
 }
 
-/// The options form shown from the Export button: quality, codec, resolution,
-/// container, frame rate, motion blur, and audio. Confirming hands back the settings
-/// and remembers them.
+/// The options form shown from the Export button. Format comes first: a GIF
+/// has only a width and a frame rate. Confirming hands back the settings and
+/// remembers them.
 struct RecordingExportOptionsPopover: View {
-    let initialSettings: VideoCompressionSettings
     let onConfirm: (VideoCompressionSettings) -> Void
 
     @State private var settings: VideoCompressionSettings
@@ -68,7 +42,6 @@ struct RecordingExportOptionsPopover: View {
         initialSettings: VideoCompressionSettings,
         onConfirm: @escaping (VideoCompressionSettings) -> Void
     ) {
-        self.initialSettings = initialSettings
         self.onConfirm = onConfirm
         _settings = State(initialValue: initialSettings)
     }
@@ -86,52 +59,49 @@ struct RecordingExportOptionsPopover: View {
             }
         ) {
             VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
-                segmented("Quality", options: VideoCompressionQuality.allCases, selection: $settings.quality)
-                segmented("Codec", options: VideoCompressionCodec.allCases, selection: $settings.codec)
-                segmented("Resolution", options: VideoCompressionResolution.allCases, selection: $settings.resolution)
-                segmented(
-                    "Frame rate",
-                    options: VideoExportFrameRate.allCases,
-                    selection: Binding(
-                        get: { settings.effectiveFrameRate },
-                        set: { settings.frameRate = $0 }
-                    )
-                )
-
-                toggle("Motion blur", isOn: Binding(
-                    get: { settings.effectiveMotionBlurEnabled },
-                    set: { settings.motionBlurEnabled = $0 }
-                ))
-                .help("Soften motion during zooms and pans. Turn off for faster exports with sharper motion.")
-
-                // `container` is optional on disk for backwards compatibility,
-                // but the control always shows a concrete choice.
-                segmented(
-                    "Format",
-                    options: VideoExportContainer.allCases,
-                    selection: Binding(
-                        get: { settings.effectiveContainer },
-                        set: { settings.container = $0 }
-                    )
-                )
-
+                segmented("Format", options: VideoExportContainer.allCases, selection: $settings.container)
                 InspectorHint(formatHint)
 
-                toggle("Include audio", isOn: Binding(
-                    get: { !settings.removeAudio },
-                    set: { settings.removeAudio = !$0 }
-                ))
-                .padding(.top, 2)
+                if settings.container == .gif {
+                    choice(
+                        "Width",
+                        options: VideoCompressionSettings.gifWidths,
+                        selection: $settings.gifMaxWidth,
+                        title: { $0 == 0 ? "Original" : "\($0)" }
+                    )
+                    choice(
+                        "Frame rate",
+                        options: VideoCompressionSettings.gifFrameRates,
+                        selection: $settings.gifFPS,
+                        title: { "\($0) fps" }
+                    )
+                } else {
+                    segmented("Quality", options: VideoCompressionQuality.allCases, selection: $settings.quality)
+                    segmented("Codec", options: VideoCompressionCodec.allCases, selection: $settings.codec)
+                    segmented("Resolution", options: VideoCompressionResolution.allCases, selection: $settings.resolution)
+                    segmented("Frame rate", options: VideoExportFrameRate.allCases, selection: $settings.frameRate)
+
+                    toggle("Motion blur", isOn: $settings.motionBlurEnabled)
+                        .help("Soften motion during zooms and pans. Turn off for faster exports with sharper motion.")
+
+                    toggle("Include audio", isOn: Binding(
+                        get: { !settings.removeAudio },
+                        set: { settings.removeAudio = !$0 }
+                    ))
+                    .padding(.top, 2)
+                }
             }
         }
     }
 
     private var formatHint: String {
-        switch settings.effectiveContainer {
+        switch settings.container {
         case .mov:
             "Native QuickTime format for Apple apps."
         case .mp4:
             "Plays on more platforms, including Windows, browsers, and Slack."
+        case .gif:
+            "A silent loop that plays anywhere, for chat and docs."
         }
     }
 
@@ -154,6 +124,28 @@ struct RecordingExportOptionsPopover: View {
                 onTap: { selection.wrappedValue = $0 },
                 label: {
                     Text($0.rawValue)
+                        .font(.inspectorSegment)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            )
+        }
+    }
+
+    private func choice<Value: Hashable>(
+        _ label: String,
+        options: [Value],
+        selection: Binding<Value>,
+        title: @escaping (Value) -> String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: InspectorMetrics.groupLabelSpacing) {
+            InspectorGroupLabel(label)
+            InspectorSegmented(
+                options: options,
+                isSelected: { $0 == selection.wrappedValue },
+                onTap: { selection.wrappedValue = $0 },
+                label: {
+                    Text(title($0))
                         .font(.inspectorSegment)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

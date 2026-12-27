@@ -1,8 +1,3 @@
-//
-//  WindowAccessor.swift
-//  Studio
-//
-
 import AppKit
 import SwiftUI
 

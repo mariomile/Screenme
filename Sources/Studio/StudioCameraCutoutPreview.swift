@@ -1,6 +1,5 @@
 //
 //  StudioCameraCutoutPreview.swift
-//  Screendrop
 //
 //  The cutout on the Studio canvas. The camera player keeps playing into
 //  its AVPlayerLayer; an AVPlayerItemVideoOutput hands the same frames to

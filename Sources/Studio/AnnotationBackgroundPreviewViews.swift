@@ -1,8 +1,3 @@
-//
-//  AnnotationBackgroundPreviewViews.swift
-//  Screendrop
-//
-
 import AppKit
 import CoreGraphics
 import SwiftUI

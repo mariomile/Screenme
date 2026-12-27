@@ -1,8 +1,3 @@
-//
-//  StudioCanvasChrome.swift
-//  Studio
-//
-
 import SwiftUI
 
 struct CropResolutionBadge: View {

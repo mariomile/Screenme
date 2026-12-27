@@ -1,6 +1,5 @@
 //
 //  StudioEditorTypes.swift
-//  Screendrop
 //
 //  Small values the Studio editor keeps beside its clips.
 //

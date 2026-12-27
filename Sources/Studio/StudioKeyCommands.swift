@@ -1,6 +1,5 @@
 //
 //  StudioKeyCommands.swift
-//  Screendrop
 //
 //  The Studio editor's keys. They work wherever the pointer is in the
 //  editor's window, not only over the clips, and stand aside while text is

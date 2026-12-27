@@ -1,8 +1,7 @@
 //
 //  RecordingPointerShapes.swift
-//  Screendrop
 //
-//  Screendrop's own vector pointers. The Studio cursor style swaps the
+//  The editor's own vector pointers. The Studio cursor style swaps the
 //  recorded macOS arrow for one of them, and the pointing hand always becomes
 //  the vector hand: macOS ships that cursor at 64 px at most, which turns soft
 //  once an export scales it up. A circle style stands in for every cursor.
@@ -23,14 +22,6 @@ nonisolated enum RecordingCursorStyle: String, Codable, CaseIterable, Sendable {
     case soft
     case transparent
     case liquidGlass
-
-    /// Projects saved with a style this build no longer has open on the
-    /// macOS arrow instead of failing to load; the retired frosted circle
-    /// keeps its existing Circle fallback.
-    init(from decoder: Decoder) throws {
-        let rawValue = try decoder.singleValueContainer().decode(String.self)
-        self = rawValue == "frosted" ? .transparent : RecordingCursorStyle(rawValue: rawValue) ?? .system
-    }
 
     var title: String {
         switch self {
@@ -68,12 +59,6 @@ nonisolated enum RecordingCursorTilt: String, Codable, CaseIterable, Sendable {
     case lean
     /// Turns its tip toward where it is heading.
     case follow
-
-    /// Projects saved with a tilt this build doesn't know keep the lean.
-    init(from decoder: Decoder) throws {
-        let rawValue = try decoder.singleValueContainer().decode(String.self)
-        self = RecordingCursorTilt(rawValue: rawValue) ?? .lean
-    }
 
     var title: String {
         switch self {

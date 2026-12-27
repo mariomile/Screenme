@@ -1,6 +1,5 @@
 //
 //  RecordingRedaction.swift
-//  Screendrop
 //
 //  Pixelated or blurred regions of a Studio recording, for hiding something
 //  private. A region is pinned to the recorded picture rather than the
@@ -70,23 +69,12 @@ nonisolated struct RecordingRedaction: Identifiable, Codable, Equatable, Hashabl
         self.end = end
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        start = try container.decode(TimeInterval.self, forKey: .start)
-        end = try container.decode(TimeInterval.self, forKey: .end)
-        rect = try container.decodeIfPresent(CGRect.self, forKey: .rect) ?? rect
-        style = try container.decodeIfPresent(Style.self, forKey: .style) ?? .pixelate
-        amount = try container.decodeIfPresent(Double.self, forKey: .amount) ?? 0.6
-        cornerRadius = try container.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 12
-        fadeIn = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeIn) ?? 0
-        fadeOut = try container.decodeIfPresent(TimeInterval.self, forKey: .fadeOut) ?? 0
-    }
-
     /// How strongly the region shows at a source time: 0 outside it, ramping
     /// through its fades.
     func opacity(atSourceTime time: TimeInterval) -> Double {
-        guard time >= start, time < end else { return 0 }
+        // One frame early: the frame on screen can be a frame older than the
+        // playhead the region was added at, and what it hides is on it too.
+        guard time > start - 1.0 / 60, time < end else { return 0 }
         let local = time - start
         var value = 1.0
         if fadeIn > 0, local < fadeIn { value = min(value, local / fadeIn) }
@@ -131,8 +119,8 @@ nonisolated enum RecordingRedactionRenderer {
     }
 
     /// Filters `image`, a whole source frame with its origin at zero, through
-    /// every region in `state`.
-    static func apply(_ state: State, to image: CIImage) -> CIImage {
+    /// every region in `state`. Throws rather than leave a region out.
+    static func apply(_ state: State, to image: CIImage) throws -> CIImage {
         guard !state.isEmpty else { return image }
         let extent = image.extent
         guard extent.width > 1, extent.height > 1 else { return image }
@@ -161,13 +149,13 @@ nonisolated enum RecordingRedactionRenderer {
                 pixellate.inputImage = clamped
                 pixellate.center = CGPoint(x: region.minX, y: region.minY)
                 pixellate.scale = Float(max(2, (4 + 56 * strength) * unit))
-                guard let result = pixellate.outputImage else { continue }
+                guard let result = pixellate.outputImage else { throw CocoaError(.featureUnsupported) }
                 filtered = result
             case .blur:
                 let blur = CIFilter.gaussianBlur()
                 blur.inputImage = clamped
                 blur.radius = Float((4 + 46 * strength) * unit)
-                guard let result = blur.outputImage else { continue }
+                guard let result = blur.outputImage else { throw CocoaError(.featureUnsupported) }
                 filtered = result
             }
 
@@ -176,13 +164,14 @@ nonisolated enum RecordingRedactionRenderer {
             mask.radius = Float(min(CGFloat(redaction.cornerRadius) * unit, region.width / 2, region.height / 2))
             let level = CGFloat(opacity)
             mask.color = CIColor(red: level, green: level, blue: level, alpha: 1)
-            guard let maskImage = mask.outputImage else { continue }
+            guard let maskImage = mask.outputImage else { throw CocoaError(.featureUnsupported) }
 
             let blend = CIFilter.blendWithMask()
             blend.inputImage = filtered.cropped(to: region)
             blend.backgroundImage = output
             blend.maskImage = maskImage
-            output = blend.outputImage?.cropped(to: extent) ?? output
+            guard let blended = blend.outputImage else { throw CocoaError(.featureUnsupported) }
+            output = blended.cropped(to: extent)
         }
         return output
     }
@@ -224,9 +213,13 @@ nonisolated final class RecordingRedactionPreviewSource: @unchecked Sendable {
             let origin = image.extent.origin
             // Filter in a zero-origin frame, the same space the exporter uses.
             let normalized = image.transformed(by: CGAffineTransform(translationX: -origin.x, y: -origin.y))
-            let filtered = RecordingRedactionRenderer.apply(state, to: normalized)
-                .transformed(by: CGAffineTransform(translationX: origin.x, y: origin.y))
-            request.finish(with: filtered, context: nil)
+            do {
+                let filtered = try RecordingRedactionRenderer.apply(state, to: normalized)
+                    .transformed(by: CGAffineTransform(translationX: origin.x, y: origin.y))
+                request.finish(with: filtered, context: nil)
+            } catch {
+                request.finish(with: error)
+            }
         }
         // Screen captures only hold frames where pixels changed. Rendering
         // on a fixed clock instead of the source's frames lets a region
@@ -260,7 +253,8 @@ nonisolated final class RecordingRedactionFrameFilter: @unchecked Sendable {
         ])
     }
 
-    func apply(to buffer: CVPixelBuffer, atSourceTime time: TimeInterval) -> CVPixelBuffer {
+    /// Throws rather than hand back a frame that still shows what a region hides.
+    func apply(to buffer: CVPixelBuffer, atSourceTime time: TimeInterval) throws -> CVPixelBuffer {
         let state = RecordingRedactionRenderer.state(for: redactions, atSourceTime: time)
         guard !state.isEmpty else { return buffer }
         if let lastInput, lastInput === buffer, state == lastState, let lastOutput {
@@ -268,19 +262,17 @@ nonisolated final class RecordingRedactionFrameFilter: @unchecked Sendable {
         }
         let width = CVPixelBufferGetWidth(buffer)
         let height = CVPixelBufferGetHeight(buffer)
-        guard let output = makeBuffer(width: width, height: height) else { return buffer }
+        guard let output = makeBuffer(width: width, height: height) else {
+            throw RecordingStudioExporter.ExportError.writerFailed(nil)
+        }
 
         let image = CIImage(cvPixelBuffer: buffer)
-        let filtered = RecordingRedactionRenderer.apply(state, to: image)
+        let filtered = try RecordingRedactionRenderer.apply(state, to: image)
         let destination = CIRenderDestination(pixelBuffer: output)
         destination.colorSpace = CVImageBufferGetColorSpace(buffer)?.takeUnretainedValue()
             ?? CGColorSpace(name: CGColorSpace.sRGB)
-        do {
-            // Metal reads this buffer next, so the render must be complete.
-            try context.startTask(toRender: filtered, to: destination).waitUntilCompleted()
-        } catch {
-            return buffer
-        }
+        // Metal reads this buffer next, so the render must be complete.
+        try context.startTask(toRender: filtered, to: destination).waitUntilCompleted()
         CVBufferPropagateAttachments(buffer, output)
         lastInput = buffer
         lastState = state

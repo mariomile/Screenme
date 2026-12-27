@@ -1,9 +1,10 @@
 //
 //  StudioHost.swift
-//  Studio
 //
 //  Everything the editor asks of the app it lives in. The app fills these in
-//  once at launch; nothing else in this module reaches outside it.
+//  once; nothing else in this module reaches outside it.
+//
+//  This module is ported from Screendrop (CC0); see LICENSE-Screendrop.txt.
 //
 
 import AppKit
@@ -12,12 +13,31 @@ import SwiftUI
 
 @MainActor
 public enum StudioHost {
-    /// Where exports are saved.
+    /// The editor for one recording folder. A plain view: a type of this module in the app's code would load the
+    /// module when the app starts, and it must load only when an editor opens.
+    public static func editor(folder: URL, title: String) -> AnyView {
+        AnyView(RecordingStudioWindow(folder: folder, title: title))
+    }
+
+    /// Takes a finished video or GIF from a temporary place into the app's Library and returns where it is now.
+    public static var deliver: (_ file: URL, _ folder: URL) async throws -> URL = { file, _ in file }
+    /// Turns a finished video into a GIF at a new temporary place. `maxWidth` 0 keeps the width.
+    public static var makeGIF: (_ video: URL, _ fps: Int, _ maxWidth: Int, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL = { _, _, _, _ in
+        throw CocoaError(.featureUnsupported)
+    }
+    /// Makes the Report for AI of the recording whose folder this is.
+    public static var makeReport: (_ folder: URL) async -> Void = { _ in }
+    /// Uploads a finished video and returns its link. Nil hides Share.
+    public static var upload: ((_ file: URL, _ title: String?, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String)?
+    /// The language spoken in recordings.
+    public static var spokenLanguage: () -> Locale = { .current }
+    /// Where an audio-only export is saved.
     public static var exportDirectory: () -> URL = {
         FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
     }
-    /// Uploads a finished video and returns its link. Nil hides Share.
-    public static var upload: ((_ file: URL, _ title: String?, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String)?
+
+    /// Where the editor remembers its choices. Tests use their own.
+    nonisolated(unsafe) static var defaults = UserDefaults.standard
 
     nonisolated static var supportDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -104,6 +124,46 @@ struct StudioSharePopover: View {
     }
 }
 
+/// Mirrors every in-flight export onto the single shared Dock icon. Several
+/// can run at once, so progress is averaged rather than one export's updates
+/// fighting another's.
+@MainActor
+final class DockExportProgressCoordinator {
+    static let shared = DockExportProgressCoordinator()
+
+    private var progressByTask: [UUID: Double] = [:]
+
+    private init() {}
+
+    func start() -> UUID {
+        let id = UUID()
+        progressByTask[id] = 0
+        updateDockIcon()
+        return id
+    }
+
+    func update(_ id: UUID, progress: Double) {
+        guard progressByTask[id] != nil else { return }
+        progressByTask[id] = min(max(progress, 0), 1)
+        updateDockIcon()
+    }
+
+    func finish(_ id: UUID) {
+        guard progressByTask.removeValue(forKey: id) != nil else { return }
+        updateDockIcon()
+    }
+
+    private func updateDockIcon() {
+        guard !progressByTask.isEmpty else {
+            NSApp.dockTile.contentView = nil
+            NSApp.dockTile.display()
+            return
+        }
+        let average = progressByTask.values.reduce(0, +) / Double(progressByTask.count)
+        StudioDockProgress.show(average)
+    }
+}
+
 /// The export's progress as a bar on the Dock icon.
 enum StudioDockProgress {
     static func show(_ fraction: Double) {
@@ -128,28 +188,23 @@ enum StudioDockProgress {
 }
 
 enum StudioPreferences {
-    static let studioCardInspectorKey = "studioCardInspector"
     static let studioAutoTranscribeKey = "studioAutoTranscribe"
     static let transcriptionVocabularyKey = "transcriptionVocabulary"
-    static let revealExportInFinder = true
-
-    static var exportDirectory: URL { StudioHost.exportDirectory() }
-
     static var studioAutoTranscribe: Bool {
-        UserDefaults.standard.object(forKey: studioAutoTranscribeKey) as? Bool ?? true
+        StudioHost.defaults.object(forKey: studioAutoTranscribeKey) as? Bool ?? true
     }
 
     /// Words the transcriber should expect: product names and jargon it
     /// would otherwise mishear. One per line.
     static var transcriptionVocabulary: [String] {
         get {
-            (UserDefaults.standard.string(forKey: transcriptionVocabularyKey) ?? "")
+            (StudioHost.defaults.string(forKey: transcriptionVocabularyKey) ?? "")
                 .split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
         }
         set {
-            UserDefaults.standard.set(newValue.joined(separator: "\n"), forKey: transcriptionVocabularyKey)
+            StudioHost.defaults.set(newValue.joined(separator: "\n"), forKey: transcriptionVocabularyKey)
         }
     }
 

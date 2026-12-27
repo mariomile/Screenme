@@ -10,7 +10,7 @@
 | Capture | ScreenCaptureKit | Modern Apple capture API for stills and video | inherited |
 | OCR | Vision | On-device, no dependency | inherited |
 | Video | AVFoundation | System framework, no dependency | inherited |
-| Video editor | Core Image on the GPU (`Recording/VideoCompositor.swift`), one renderer for preview and export | What the editor shows is what gets exported, no dependency | `[code:Sources/Screenme/Recording/VideoCompositor.swift]` |
+| Video editor | Metal and Core Image on the GPU (the `Studio` module), one renderer for preview and export | What the editor shows is what gets exported, no dependency | `[code:Sources/Studio/RecordingStudioExporter.swift]` |
 | Command line and MCP | `screenme` tool in `Sources/ScreenmeCLI`, embedded in `Contents/Helpers`; shares `Sources/ReportFormat` (the report format, its file layout, the events, the contact sheet) and `Sources/AgentProtocol` (the agent socket's wire format) with the app | Lets an agent do everything the app does (captures, recordings, uploads, settings) over a Unix socket only this user can open, and read reports with the same types the app writes them with | `[code:Sources/ScreenmeCLI/MCPServer.swift]` `[code:Sources/Screenme/Core/Agent/AgentServer.swift]` `[code:project.yml]` |
 | Upload link | Own SigV4-signed PUT with CryptoKit to the user's S3-compatible bucket | No SDK dependency; no Screenme service holds captures | `[code:Sources/Screenme/Core/S3Upload.swift]` |
 | Updates | `git pull` of the checkout it was installed from, then `scripts/install.sh` | Same local signing identity, so privacy permissions survive | `[code:Sources/Screenme/Core/Updater.swift]` |

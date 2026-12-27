@@ -1,6 +1,5 @@
 //
 //  RecordingStudioLayoutInspector.swift
-//  Screendrop
 //
 //  The camera layout picker: six layouts as quiet, neutral miniatures in two
 //  rows of three, and below them only the options the picked layout has. Used for the

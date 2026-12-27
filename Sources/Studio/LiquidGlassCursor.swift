@@ -1,6 +1,3 @@
-//  LiquidGlassCursor.swift
-//  Screendrop
-
 import Accelerate
 import CoreGraphics
 import Foundation

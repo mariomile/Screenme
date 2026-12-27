@@ -100,54 +100,45 @@ final class RecordingController {
     func stop() async -> CaptureItem? {
         if let restarting { await restarting.value }
         guard let session = takeRunning() else { return nil }
-        let size = session.size
         // The app and window as the recording stops: the file is finished and maybe rendered after, while the user moves on.
         let context = CaptureContexts.context(of: session.target)
         guard let folder = await end(session, keep: true) else { return nil }
-        return await finalize(folder, size: size, context: context, session: session)
+        return await finalize(folder, context: context, session: session)
     }
 
-    /// What the stopped recording in `folder` becomes: a GIF for a GIF recording, the cursor drawn in for a Smooth cursor
-    /// one (the raw file kept as its source), else the recording itself, also when that work fails (with the error
-    /// shown). Until the final file is there the folder keeps its video, so a quit meanwhile loses nothing. The final file
-    /// gets `context`, read when the recording stopped, and, for a video, the events, for Report for AI.
-    private func finalize(_ folder: RecordingFolder, size: CGSize, context: CaptureContext, session: Session) async -> CaptureItem? {
-        await folder.completeManifest()
-        var events = session.recordedEvents
-        var rendered: CaptureItem?
-        if let render = StopRender.choose(for: session.settings, defaults: VideoEditorDefaults.saved, hasEvents: events != nil) {
-            let toast = Toast.progress(render.title)
+    /// What the stopped recording in `folder` becomes: a GIF for a GIF recording, else the recording itself, also when
+    /// making the GIF fails (with the error shown). Until the final file is there the folder keeps its video, so a quit
+    /// meanwhile loses nothing. The final file gets `context`, read when the recording stopped, and, for a video, the
+    /// events, for Report for AI.
+    private func finalize(_ folder: RecordingFolder, context: CaptureContext, session: Session) async -> CaptureItem? {
+        var item: CaptureItem?
+        if session.settings.format == .gif {
+            let toast = Toast.progress("Creating GIF")
             defer { toast.finish() }
-            let progress = VideoOutput.onMain { toast.update($0) }
+            let gif = Storage.newURL(extension: "gif")
             do {
-                switch render {
-                case .gif(let spec):
-                    rendered = try await VideoOutput.render(folder.video, source: VideoSource(size: size, events: events), edit: VideoEdit(),
-                                                            spec: spec, progress: progress)
-                    folder.remove()
-                case .cursor(let style, let spec):
-                    if let recorded = events {
-                        let baked = try await BakedCursor.render(folder.video, size: size, events: recorded, style: style, spec: spec,
-                                                                 progress: progress)
-                        folder.follow(baked.item.url)
-                        (rendered, events) = (baked.item, baked.events)
-                    }
-                }
+                let unfinished = folder.url.appendingPathComponent("video.gif")
+                try await GIFExporter.export(folder.video, to: unfinished) { value in Task { @MainActor in toast.update(value) } }
+                try FileManager.default.moveItem(at: unfinished, to: gif)
+                folder.remove()
+                item = CaptureItem(url: gif, kind: .gif)
             } catch {
                 CaptureCoordinator.shared.report(error)
             }
         }
-        if rendered == nil {
+        let events = session.recordedEvents
+        if item == nil {
+            await folder.completeManifest(marks: events?.marks ?? [])
             do { try folder.deliver() } catch {
                 CaptureCoordinator.shared.report(error)
                 return nil
             }
         }
-        var item = rendered ?? CaptureItem(url: folder.capture, kind: .video)
-        item.source = context.source
-        CaptureContexts.record(context, for: item.url)
-        if item.kind == .video, let events { RecordingEvents.record(events, for: item.url) }
-        return item
+        var final = item ?? CaptureItem(url: folder.capture, kind: .video)
+        final.source = context.source
+        CaptureContexts.record(context, for: final.url)
+        if final.kind == .video, let events { RecordingEvents.record(events, for: final.url) }
+        return final
     }
 
     /// Moves the running session into a transition, so no other control can act on it meanwhile.
@@ -238,29 +229,6 @@ final class RecordingController {
     }
 }
 
-/// What a stopped recording is rendered into before it is delivered. Nil from `choose` when it stays as it was filmed.
-enum StopRender: Equatable {
-    /// A GIF recording, converted with the video editor's GIF settings.
-    case gif(ExportSpec)
-    /// A Smooth cursor recording whose cursor is shown, the cursor drawn in `style`, at full size and quality in the
-    /// editor's codec, with its sound.
-    case cursor(CursorStyle, ExportSpec)
-
-    static func choose(for settings: RecordingSettings, defaults: VideoEditorDefaults, hasEvents: Bool) -> StopRender? {
-        if settings.format == .gif { return .gif(defaults.gif) }
-        guard settings.rendersCursorLater, defaults.cursor.show, hasEvents else { return nil }
-        return .cursor(defaults.cursor, .mp4(codec: defaults.codec, quality: .high, resolution: .original, mute: false))
-    }
-
-    /// The progress toast while it renders.
-    var title: String {
-        switch self {
-        case .gif: "Creating GIF"
-        case .cursor: "Adding the cursor"
-        }
-    }
-}
-
 /// One recording and everything it holds, acquired in order. `tearDown` releases all of it.
 @MainActor
 private final class Session {
@@ -301,12 +269,6 @@ private final class Session {
         pointed = setup.agent.map { _ in PointedShots() }
     }
 
-    /// The pixel size of the recording.
-    var size: CGSize {
-        guard let setup = recorder?.setup.video else { return .zero }
-        return CGSize(width: setup.width, height: setup.height)
-    }
-
     /// Hides the desktop icons for the duration when the settings ask for it.
     func hideDesktopIcons() async {
         guard settings.hideDesktopIcons else { return }
@@ -335,7 +297,7 @@ private final class Session {
         if filmsEffects || webcam != nil || watermark != nil { try? await Task.sleep(for: .milliseconds(200)) }
         recorder = try await makeRecorder(captureSetup())
         effects?.start()
-        let events = RecordingEventRecorder(area: frame, recordsWindows: !isWindow, cursorless: settings.rendersCursorLater,
+        let events = RecordingEventRecorder(area: frame, recordsWindows: !isWindow, cursorless: !settings.showCursor,
                                             forAgent: agent != nil, forEditor: recorder?.setup.separate != nil,
                                             time: Self.clock(of: recorder))
         if let pointed {

@@ -1,6 +1,5 @@
 //
 //  RecordingCameraLayout.swift
-//  Screendrop
 //
 //  Camera layouts: how the screen card and the camera share the canvas.
 //  A project has a default layout and any number of layout cues on the
@@ -141,52 +140,6 @@ nonisolated struct RecordingCameraLayout: Codable, Hashable, Sendable {
         return next
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case kind, corner, shape, size, side, splitRatio, screenFit, spacing, placement, cutoutSize
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        // Unknown values from a newer build fall back instead of failing
-        // the whole project.
-        func value<Value: RawRepresentable>(_ key: CodingKeys) -> Value? where Value.RawValue == String {
-            guard let raw = try? container.decodeIfPresent(String.self, forKey: key) else { return nil }
-            return Value(rawValue: raw)
-        }
-        let kind: Kind? = value(.kind)
-        let corner: Corner? = value(.corner)
-        let shape: Shape? = value(.shape)
-        let side: Side? = value(.side)
-        let screenFit: ScreenFit? = value(.screenFit)
-        let placement: Placement? = value(.placement)
-        self.init(
-            kind: kind ?? .pictureInPicture,
-            corner: corner ?? .bottomTrailing,
-            shape: shape ?? .square,
-            size: try container.decodeIfPresent(Double.self, forKey: .size) ?? 0.26,
-            side: side ?? .trailing,
-            splitRatio: try container.decodeIfPresent(Double.self, forKey: .splitRatio) ?? 0.75,
-            screenFit: screenFit ?? .fill,
-            spacing: try container.decodeIfPresent(Double.self, forKey: .spacing) ?? 0.04,
-            placement: placement ?? .trailing,
-            cutoutSize: try container.decodeIfPresent(Double.self, forKey: .cutoutSize) ?? 0.6
-        )
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(kind.rawValue, forKey: .kind)
-        try container.encode(corner.rawValue, forKey: .corner)
-        try container.encode(shape.rawValue, forKey: .shape)
-        try container.encode(size, forKey: .size)
-        try container.encode(side.rawValue, forKey: .side)
-        try container.encode(splitRatio, forKey: .splitRatio)
-        try container.encode(screenFit.rawValue, forKey: .screenFit)
-        try container.encode(spacing, forKey: .spacing)
-        try container.encode(placement.rawValue, forKey: .placement)
-        try container.encode(cutoutSize, forKey: .cutoutSize)
-    }
-
     private static func clamped(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
         guard value.isFinite else { return fallback }
         return min(max(value, range.lowerBound), range.upperBound)
@@ -238,35 +191,6 @@ extension RecordingCameraLayout {
         case .pictureInPicture: shape == .circle ? "pip" : "rectangle.inset.bottomright.filled"
         case .split: "rectangle.split.2x1"
         case .cutout: "person.and.background.dotted"
-        }
-    }
-
-    /// Migrates the free-form bubble of projects saved before layouts: the
-    /// nearest corner, its size, and a circle when it was fully rounded.
-    static func migrated(center: CGPoint, size: Double, roundness: Double) -> RecordingCameraLayout {
-        let corner: Corner = switch (center.x < 0.5, center.y < 0.5) {
-        case (true, true): .topLeading
-        case (false, true): .topTrailing
-        case (true, false): .bottomLeading
-        case (false, false): .bottomTrailing
-        }
-        return RecordingCameraLayout(
-            kind: .pictureInPicture,
-            corner: corner,
-            shape: roundness >= 0.49 ? .circle : .square,
-            size: size
-        )
-    }
-
-    /// Normalized canvas center the bubble roughly occupies, written beside
-    /// the layout so older builds still open the project sensibly.
-    var legacyCenter: CGPoint {
-        let near = 0.15, far = 0.85
-        return switch corner {
-        case .topLeading: CGPoint(x: near, y: near)
-        case .topTrailing: CGPoint(x: far, y: near)
-        case .bottomLeading: CGPoint(x: near, y: far)
-        case .bottomTrailing: CGPoint(x: far, y: far)
         }
     }
 

@@ -1,155 +1,34 @@
 //
 //  RecordingSession.swift
-//  Screendrop
 //
-//  A recording is a folder ("session") rather than a bare .mov so the studio
-//  editor can keep the screen video, the separately captured camera video,
-//  and the timestamped pointer-capture sidecar together. Sessions live in
-//  Application Support (not the temp dir) so a crash mid-recording never
-//  hands the footage to the OS temp purger.
+//  A recording is a folder: the screen movie, the camera movie when there is
+//  one, the input sidecar, the capture manifest, and `edit.json`, where the
+//  editor keeps its edits.
 //
 
 import CoreGraphics
 import Foundation
 
 nonisolated struct RecordingSession: Sendable, Equatable {
-    static let directoryExtension = RecordingFiles.folderExtension
-    static let screenFileName = RecordingFiles.screen
-    static let cameraFileName = RecordingFiles.camera
     /// The person mattes a cutout draws through, made once from the camera
     /// in the background; derived data, rebuilt whenever it's missing.
     static let cameraMatteFileName = "camera-matte-v1.mov"
-    static let pointerCaptureFileName = RecordingFiles.input
-    static let captureManifestFileName = RecordingFiles.manifest
     static let editDocumentFileName = "edit.json"
-    /// The working copy the editor autosaves while you type. `edit.json` is
-    /// only rewritten by an explicit save, so a crash mid-edit costs nothing
-    /// and closing a window still has something meaningful to prompt about.
-    static let draftDocumentFileName = "edit.draft.json"
-    static let projectMetadataFileName = "project.json"
-    /// The document that produced the current flattened deliverable, so a
-    /// cached render can be proven fresh instead of assumed fresh.
-    static let renderStampFileName = "render.json"
-    static let posterFileName = "poster.jpg"
     /// Base name for an imported soundtrack. The picked file is copied in
-    /// beside the footage (keeping its own extension) so the project keeps
+    /// beside the footage (keeping its own extension) so the recording keeps
     /// playing after the original is moved or deleted.
     static let replacementAudioBaseName = "audio-replacement"
 
     let directoryURL: URL
 
-    var screenURL: URL { directoryURL.appendingPathComponent(Self.screenFileName) }
-    var cameraURL: URL { directoryURL.appendingPathComponent(Self.cameraFileName) }
-    /// The default flattened deliverable. The source screen/camera movies stay
-    /// untouched so Studio can always re-render the project non-destructively.
-    var finalURL: URL {
-        finalURL(for: .default)
-    }
-
-    func finalURL(for container: VideoExportContainer) -> URL {
-        let fileName = directoryURL
-            .deletingPathExtension()
-            .lastPathComponent
-            .appending(".\(container.fileExtension)")
-        return directoryURL.appendingPathComponent(fileName)
-    }
-    var pointerCaptureURL: URL { directoryURL.appendingPathComponent(Self.pointerCaptureFileName) }
-    var captureManifestURL: URL { directoryURL.appendingPathComponent(Self.captureManifestFileName) }
+    var screenURL: URL { directoryURL.appendingPathComponent(RecordingFiles.screen) }
+    var cameraURL: URL { directoryURL.appendingPathComponent(RecordingFiles.camera) }
+    var pointerCaptureURL: URL { directoryURL.appendingPathComponent(RecordingFiles.input) }
+    var captureManifestURL: URL { directoryURL.appendingPathComponent(RecordingFiles.manifest) }
     var editDocumentURL: URL { directoryURL.appendingPathComponent(Self.editDocumentFileName) }
-    var draftDocumentURL: URL { directoryURL.appendingPathComponent(Self.draftDocumentFileName) }
-    var projectMetadataURL: URL { directoryURL.appendingPathComponent(Self.projectMetadataFileName) }
-    var renderStampURL: URL { directoryURL.appendingPathComponent(Self.renderStampFileName) }
-    var posterURL: URL { directoryURL.appendingPathComponent(Self.posterFileName) }
-
-    /// True once the project has been committed with an explicit save. Every
-    /// package written by older builds has an `edit.json` from the previous
-    /// silent autosave, so those open as already-saved - no migration.
-    var hasSavedProject: Bool {
-        FileManager.default.fileExists(atPath: editDocumentURL.path)
-    }
-
-    /// The name shown wherever the project is listed.
-    var displayName: String {
-        let stored = loadProjectMetadata()?.displayName?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let stored, !stored.isEmpty { return stored }
-        return directoryURL.deletingPathExtension().lastPathComponent
-    }
 
     var hasCamera: Bool {
         FileManager.default.fileExists(atPath: cameraURL.path)
-    }
-
-    /// The flattened cache on disk, whichever container it was rendered into.
-    /// Nil when the project has never been rendered. Probing every container
-    /// keeps an existing render valid after the export format is changed -
-    /// switching the picker converts on save rather than forcing a re-render.
-    var existingFinalURL: URL? {
-        for container in VideoExportContainer.allCases {
-            let candidate = finalURL(for: container)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return candidate
-            }
-        }
-        return nil
-    }
-
-    /// Uses an existing flattened cache when one is available; otherwise
-    /// history previews the screen master so the project can appear without
-    /// turning Stop into an implicit export.
-    var deliverableURL: URL {
-        existingFinalURL ?? screenURL
-    }
-
-    /// Drops every cached deliverable, whichever container it was rendered
-    /// into. Targeting a single container would leave a render in the other
-    /// one behind, and `existingFinalURL` would then hand out stale footage.
-    func removeFinalVideos() {
-        for container in VideoExportContainer.allCases {
-            try? FileManager.default.removeItem(at: finalURL(for: container))
-        }
-        try? FileManager.default.removeItem(at: renderStampURL)
-    }
-
-    /// Adopts a freshly rendered file as this session's deliverable, taking the
-    /// container from the render itself. Deliverables in other containers are
-    /// cleared so a stale render can never win the `existingFinalURL` lookup.
-    @discardableResult
-    func installFinalVideo(
-        movingFrom temporaryURL: URL,
-        renderedFrom document: RecordingEditDocument? = nil
-    ) throws -> URL {
-        let container = VideoExportContainer(fileExtension: temporaryURL.pathExtension) ?? .default
-        let destinationURL = finalURL(for: container)
-
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            _ = try FileManager.default.replaceItemAt(destinationURL, withItemAt: temporaryURL)
-        } else {
-            try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
-        }
-
-        for stale in VideoExportContainer.allCases where stale != container {
-            try? FileManager.default.removeItem(at: finalURL(for: stale))
-        }
-        writeRenderStamp(document)
-        return destinationURL
-    }
-
-    /// True when two documents would render identical media and differ only in
-    /// the container they get wrapped in.
-    static func differsOnlyByExportContainer(
-        _ document: RecordingEditDocument,
-        _ other: RecordingEditDocument?
-    ) -> Bool {
-        guard let other else { return false }
-        var normalized = document
-        normalized.exportSettings?.container = other.exportSettings?.container
-        return normalized == other
-    }
-
-    static func isSessionDirectory(_ url: URL) -> Bool {
-        url.pathExtension == directoryExtension
-            && FileManager.default.fileExists(atPath: url.appendingPathComponent(screenFileName).path)
     }
 
     func loadCaptureManifest() -> CaptureManifest? {
@@ -162,158 +41,26 @@ nonisolated struct RecordingSession: Sendable, Equatable {
         return try? CaptureManifest.decoder.decode(PointerCaptureFile.self, from: data)
     }
 
-    func writeCaptureManifest(_ manifest: CaptureManifest) throws {
-        let data = try CaptureManifest.encoder.encode(manifest)
-        try data.write(to: captureManifestURL, options: .atomic)
+    /// Nil for a recording never edited. Throws when there are edits this version cannot read.
+    func loadEditDocument() throws -> RecordingEditDocument? {
+        guard FileManager.default.fileExists(atPath: editDocumentURL.path) else { return nil }
+        return try CaptureManifest.decoder.decode(RecordingEditDocument.self, from: Data(contentsOf: editDocumentURL))
     }
 
-    func writePointerCapture(_ capture: PointerCaptureFile) throws {
-        let data = try CaptureManifest.encoder.encode(capture)
-        do {
-            try data.write(to: pointerCaptureURL, options: .atomic)
-        } catch {
-            // Atomic replacement needs a sibling temporary file. If that
-            // narrow operation fails, make one direct attempt before treating
-            // the pointer sidecar as lost and surfacing the failure to users.
-            try data.write(to: pointerCaptureURL)
-        }
+    private static let unreadablePrefix = "edit.unreadable-"
+
+    /// Moves edits that cannot be read out of the way of the next save. The media they use stays with them.
+    func setAsideEditDocument() throws {
+        let name = Self.unreadablePrefix + "\(Int(Date().timeIntervalSince1970)).json"
+        try FileManager.default.moveItem(at: editDocumentURL, to: directoryURL.appendingPathComponent(name))
     }
 
-    func loadEditDocument() -> RecordingEditDocument? {
-        guard let data = try? Data(contentsOf: editDocumentURL) else { return nil }
-        return try? CaptureManifest.decoder.decode(RecordingEditDocument.self, from: data)
+    var hasUnreadableEdits: Bool {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path)) ?? []).contains { $0.hasPrefix(Self.unreadablePrefix) }
     }
 
     func writeEditDocument(_ document: RecordingEditDocument) throws {
         let data = try CaptureManifest.encoder.encode(document)
         try data.write(to: editDocumentURL, options: .atomic)
-    }
-
-    // MARK: - Working draft
-
-    func loadDraftDocument() -> RecordingEditDocument? {
-        guard let data = try? Data(contentsOf: draftDocumentURL) else { return nil }
-        return try? CaptureManifest.decoder.decode(RecordingEditDocument.self, from: data)
-    }
-
-    func writeDraftDocument(_ document: RecordingEditDocument) throws {
-        let data = try CaptureManifest.encoder.encode(document)
-        try data.write(to: draftDocumentURL, options: .atomic)
-    }
-
-    func removeDraftDocument() {
-        try? FileManager.default.removeItem(at: draftDocumentURL)
-    }
-
-    /// What the editor should actually open: the autosaved draft when one
-    /// survived, otherwise the last explicit save. Every consumer outside the
-    /// editor (flattening, uploads) uses this too, so a deliverable always
-    /// reflects the edits the user can see.
-    func effectiveEditDocument() -> RecordingEditDocument? {
-        loadDraftDocument() ?? loadEditDocument()
-    }
-
-    /// True when unsaved edits are sitting in the draft. A draft identical to
-    /// the saved document is just a leftover and doesn't count.
-    var hasUnsavedDraft: Bool {
-        guard let draft = loadDraftDocument() else { return false }
-        return draft != loadEditDocument()
-    }
-
-    // MARK: - Project metadata
-
-    func loadProjectMetadata() -> RecordingProjectMetadata? {
-        guard let data = try? Data(contentsOf: projectMetadataURL) else { return nil }
-        return try? CaptureManifest.decoder.decode(RecordingProjectMetadata.self, from: data)
-    }
-
-    func writeProjectMetadata(_ metadata: RecordingProjectMetadata) {
-        guard let data = try? CaptureManifest.encoder.encode(metadata) else { return }
-        try? data.write(to: projectMetadataURL, options: .atomic)
-    }
-
-    /// Read-modify-write so touching one field never drops the others.
-    func updateProjectMetadata(_ mutate: (inout RecordingProjectMetadata) -> Void) {
-        var metadata = loadProjectMetadata() ?? RecordingProjectMetadata()
-        metadata.version = RecordingProjectMetadata.currentVersion
-        mutate(&metadata)
-        writeProjectMetadata(metadata)
-    }
-
-    // MARK: - Render stamp
-
-    private struct RenderStamp: Codable {
-        var layoutVersion = 1
-        var document: RecordingEditDocument?
-    }
-
-    func loadRenderStamp() -> RecordingEditDocument? {
-        guard let data = try? Data(contentsOf: renderStampURL) else { return nil }
-        if let stamp = try? CaptureManifest.decoder.decode(RenderStamp.self, from: data) {
-            return stamp.document
-        }
-        // Older builds stored the edit document directly.
-        return try? CaptureManifest.decoder.decode(RecordingEditDocument.self, from: data)
-    }
-
-    func writeRenderStamp(_ document: RecordingEditDocument?) {
-        guard let data = try? CaptureManifest.encoder.encode(RenderStamp(document: document)) else { return }
-        try? data.write(to: renderStampURL, options: .atomic)
-    }
-
-    /// The flattened deliverable only when it provably matches `document`.
-    /// Export and Share can then skip the render instead of trusting that
-    /// nothing has changed since it was made.
-    func freshFinalURL(matching document: RecordingEditDocument?) -> URL? {
-        guard let existing = existingFinalURL else { return nil }
-        let stamp = loadRenderStamp()
-        // Original's geometry changed even when no edit settings changed.
-        // This also versions default renders that have no edit document yet.
-        if document?.exportAspectPreset ?? .original == .original {
-            guard let data = try? Data(contentsOf: renderStampURL),
-                  let stamp = try? CaptureManifest.decoder.decode(RenderStamp.self, from: data),
-                  stamp.layoutVersion == 1 else { return nil }
-        }
-        if stamp == document { return existing }
-        // Swapping only the container leaves every encoded sample intact, so
-        // the render survives and export converts it on the way out.
-        if let document, Self.differsOnlyByExportContainer(document, stamp) { return existing }
-        return nil
-    }
-}
-
-nonisolated enum RecordingSessionStore {
-    static var recordingsDirectory: URL {
-        let baseURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return baseURL
-            .appendingPathComponent("Screenme", isDirectory: true)
-            .appendingPathComponent("Recordings", isDirectory: true)
-    }
-
-    static func createSession() throws -> RecordingSession {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HH-mm-ss"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        let name = "Screenme_\(formatter.string(from: Date()))_\(UUID().uuidString.prefix(6))"
-        let directory = recordingsDirectory
-            .appendingPathComponent(name)
-            .appendingPathExtension(RecordingSession.directoryExtension)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return RecordingSession(directoryURL: directory)
-    }
-
-    static func allSessions() -> [RecordingSession] {
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: recordingsDirectory,
-            includingPropertiesForKeys: nil
-        )) ?? []
-        return urls
-            .filter { RecordingSession.isSessionDirectory($0) }
-            .map { RecordingSession(directoryURL: $0) }
-    }
-
-    static func deleteSession(_ session: RecordingSession) {
-        try? FileManager.default.removeItem(at: session.directoryURL)
     }
 }

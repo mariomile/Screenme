@@ -1,6 +1,5 @@
 //
 //  StudioOverlayInspector.swift
-//  Screendrop
 //
 //  The inspector pages for a text and for a pixelated region picked on the
 //  timeline or the canvas. Built from the shared Inspector* controls, like
