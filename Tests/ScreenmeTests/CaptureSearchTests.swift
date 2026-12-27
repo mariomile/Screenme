@@ -51,7 +51,7 @@ final class CaptureSearchTests: XCTestCase {
     func testFindsACaptureByAppWindowCategoryNameAndKeywords() {
         let item = CaptureItem(url: URL(fileURLWithPath: "/tmp/a.png"), kind: .image, name: "Checkout bug",
                                source: CaptureSource(app: "Ghostty", bundleID: "com.mitchellh.ghostty", window: "pnpm dev"))
-        let analysis = CaptureAnalysis(modified: .now, size: .zero, lines: CaptureTextLines([CaptureTextLine(text: "TypeError")]), category: .error,
+        let analysis = CaptureAnalysis(modified: .now, size: .zero, lines: [CaptureTextLine(text: "TypeError")], category: .error,
                                        title: "Build error", keywords: ["stripe"])
         for query in ["ghostty", "pnpm", "errors", "checkout", "stripe", "build typeerror", "today screenshot", ""] {
             XCTAssertTrue(CaptureSearch.matches(CaptureSearch.tokens(query), item, analysis), query)
@@ -61,11 +61,11 @@ final class CaptureSearchTests: XCTestCase {
     }
 
     func testMarksEveryPlaceAWordIsInAtItsShareOfTheLine() {
-        let lines = CaptureTextLines([
+        let lines = [
             CaptureTextLine(text: "abcdefghij", box: CGRect(x: 0.2, y: 0.5, width: 0.5, height: 0.1)),
             CaptureTextLine(text: "later: fg"),
             CaptureTextLine(text: "FG fg", box: CGRect(x: 0, y: 0, width: 1, height: 0.1)),
-        ])
+        ]
         let boxes = CaptureSearch.boxes(of: ["fg"], in: lines)
         XCTAssertEqual(boxes.count, 3, "a line without a place is not marked")
         XCTAssertEqual(boxes[0].minX, 0.45, accuracy: 0.001)

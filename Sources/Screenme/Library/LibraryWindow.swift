@@ -105,7 +105,7 @@ private struct LibraryView: View {
                 ContentUnavailableView.search(text: model.query)
             }
         } else {
-            LibraryGrid(model: model, entries: model.entries, layout: layout, tokens: model.tokens, selection: model.selection)
+            LibraryGrid(model: model, entries: model.entries, layout: layout, tokens: model.tokens, selection: model.selection, isRenaming: model.isRenaming)
         }
     }
 }

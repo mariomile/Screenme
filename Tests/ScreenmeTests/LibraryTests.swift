@@ -41,7 +41,7 @@ final class LibraryTests: PrefsSandboxTestCase {
 
     nonisolated private static func reading(_ item: CaptureItem, text: String, previous: CaptureAnalysis? = nil, print: [Float] = [1, 0]) -> CaptureAnalyzer.Reading? {
         guard let modified = CaptureAnalyzer.modificationDate(of: item.url) else { return nil }
-        var analysis = CaptureAnalysis(modified: modified, size: CGSize(width: 200, height: 100), lines: CaptureTextLines([CaptureTextLine(text: text)]), category: .other)
+        var analysis = CaptureAnalysis(modified: modified, size: CGSize(width: 200, height: 100), lines: [CaptureTextLine(text: text)], category: .other)
         if let previous, previous.sortedByModel { (analysis.category, analysis.sortedByModel) = (previous.category, true) }
         return .init(analysis: analysis, print: print)
     }
@@ -131,6 +131,39 @@ final class LibraryTests: PrefsSandboxTestCase {
         try await waitUntil { Set(index.analyses.keys) == [kept.id] && !FileManager.default.fileExists(atPath: file.path) }
     }
 
+    func testTheTextOfACaptureThatWentWhileNothingWatchedIsRemovedAtLoad() async throws {
+        let kept = try add("kept.png"), gone = try add("gone.png")
+        let first = index()
+        await first.load()
+        let files = [kept, gone].map { indexFolder.appendingPathComponent("\($0.id.uuidString).json") }
+        try await waitUntil { files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) } }
+
+        let folder = folder!
+        let later = CaptureHistory(indexURL: folder.appendingPathComponent("later.json"), capturesDirectory: folder)
+        later.add(kept)
+        await LibraryIndex(history: later, directory: indexFolder).load()
+        XCTAssertEqual(files.map { FileManager.default.fileExists(atPath: $0.path) }, [true, false])
+    }
+
+    func testABusyModelIsAskedAgainWithTheNextCapture() async throws {
+        let item = try add("a.png")
+        let index = index()
+        index.isModelAvailable = { true }
+        index.sort = { _, _ in nil }
+        await index.load()
+        try await waitUntil { index.toRead == 0 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(index.analyses[item.id]?.modelDeclined, false)
+
+        index.sort = { _, analysis in
+            var analysis = analysis
+            analysis.sortedByModel = true
+            return analysis
+        }
+        try add("b.png")
+        try await waitUntil { index.analyses.count == 2 && index.analyses.values.allSatisfy(\.sortedByModel) }
+    }
+
     func testSimilarAreTheNearOnesNearestFirst() async throws {
         let prints: [String: [Float]] = ["a.png": [1, 0], "near.png": [0.9, 0], "nearer.png": [0.95, 0], "far.png": [0, 1]]
         let items = try prints.keys.sorted().map { try add($0) }
@@ -144,14 +177,6 @@ final class LibraryTests: PrefsSandboxTestCase {
     }
 
     // MARK: Text, categories
-
-    func testTextLinesRoundTripWithAccentsAndMissingBoxes() throws {
-        let lines = [CaptureTextLine(text: "Perché così? 👍", box: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.125)), CaptureTextLine(text: ""),
-                     CaptureTextLine(text: "fine")]
-        let packed = CaptureTextLines(lines)
-        XCTAssertEqual(Array(packed), lines)
-        XCTAssertEqual(try JSONDecoder().decode(CaptureTextLines.self, from: JSONEncoder().encode(packed)), packed)
-    }
 
     func testRulesFileByWordsThenByApp() {
         func category(_ app: String?, _ text: String = "", recording: Bool = false) -> CaptureCategory {
@@ -243,6 +268,7 @@ final class LibraryTests: PrefsSandboxTestCase {
         model.selection = Set(history.items.prefix(2).map(\.id))
         model.perform(.trash)
         XCTAssertEqual(history.items.map(\.url.lastPathComponent), ["a.png"])
+        XCTAssertEqual(model.selection, [history.items[0].id], "the next one is selected")
     }
 
     func testFullRowsSpanTheWidthAndKeepShapes() {

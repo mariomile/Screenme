@@ -9,6 +9,7 @@ struct LibraryGrid: NSViewRepresentable {
     let layout: LibraryLayout
     let tokens: [String]
     let selection: Set<UUID>
+    let isRenaming: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -59,10 +60,13 @@ struct LibraryGrid: NSViewRepresentable {
         let paths = Set(entries.indices.filter { selection.contains(entries[$0].id) }.map { IndexPath(item: $0, section: 0) })
         if collection.selectionIndexPaths != paths {
             collection.selectionIndexPaths = paths
-            // One selected from elsewhere, like Similar, comes into view.
-            if paths.count == 1, let path = paths.first, !collection.indexPathsForVisibleItems().contains(path) {
-                collection.scrollToItems(at: paths, scrollPosition: .centeredVertically)
-            }
+            // One selected from elsewhere, like Similar, comes into view. One that only moved, as captures arrive, does not.
+            if old.selection != selection, paths.count == 1 { collection.scrollToItems(at: paths, scrollPosition: .nearestHorizontalEdge) }
+        }
+        if old.selection != selection { collection.reloadPreview() }
+        // The name field is gone and nothing took its place: the keys are the grid's again.
+        if old.isRenaming, !isRenaming {
+            DispatchQueue.main.async { if let window = collection.window, window.firstResponder === window { window.makeFirstResponder(collection) } }
         }
     }
 
@@ -86,9 +90,7 @@ struct LibraryGrid: NSViewRepresentable {
 
         private func selectionChanged(_ collection: NSCollectionView) {
             guard !isUpdating else { return }
-            grid.model.isRenaming = false
             grid.model.selection = Set(collection.selectionIndexPaths.map { grid.entries[$0.item].id })
-            if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible { QLPreviewPanel.shared().reloadData() }
         }
 
         func collectionView(_ collectionView: NSCollectionView, canDragItemsAt indexPaths: Set<IndexPath>, with event: NSEvent) -> Bool { true }
@@ -111,6 +113,14 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
         // The arrow keys and Space work at once, unless the user is already typing a search.
         guard let window, !(window.firstResponder is NSText) else { return }
         DispatchQueue.main.async { [weak self] in _ = self.map { $0.window?.makeFirstResponder($0) } }
+    }
+
+    /// The preview must not outlive the grid it asks for captures.
+    override func viewWillMove(toWindow window: NSWindow?) {
+        super.viewWillMove(toWindow: window)
+        guard window == nil, let panel = shownPreview else { return }
+        endPreviewPanelControl(panel)
+        panel.orderOut(nil)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -205,6 +215,14 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
     }
 
     // MARK: Quick Look
+
+    /// The preview, while it shows this grid's captures.
+    private var shownPreview: QLPreviewPanel? {
+        guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.dataSource === self else { return nil }
+        return panel
+    }
+
+    func reloadPreview() { shownPreview?.reloadData() }
 
     private func togglePreview() {
         guard let panel = QLPreviewPanel.shared(), model?.selection.isEmpty == false else { return }

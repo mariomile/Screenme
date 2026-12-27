@@ -58,7 +58,7 @@ struct LibraryTile: View {
     }
 
     private var picture: some View {
-        CapturePreview(entry: entry, boxes: tokens.isEmpty ? [] : CaptureSearch.boxes(of: tokens, in: entry.analysis?.lines ?? CaptureTextLines()))
+        CapturePreview(entry: entry, boxes: tokens.isEmpty ? [] : CaptureSearch.boxes(of: tokens, in: entry.analysis?.lines ?? []))
             .overlay(alignment: .bottomTrailing) {
                 if entry.item.kind != .image { badge.padding(Space.s) }
             }
@@ -124,7 +124,10 @@ struct CapturePreview: View {
         .task(id: "\(entry.id)#\(entry.revision)") {
             // A reused cell shows the wrong capture until its own is ready: better none.
             thumbnail = Thumbnails.cached(for: entry.item, maxPixelSize: Self.size)
-            if thumbnail == nil { thumbnail = await Thumbnails.make(for: entry.item, maxPixelSize: Self.size) }
+            guard thumbnail == nil else { return }
+            let made = await Thumbnails.make(for: entry.item, maxPixelSize: Self.size)
+            // The cell may show another capture by now.
+            if !Task.isCancelled { thumbnail = made }
         }
     }
 

@@ -87,7 +87,12 @@ final class RecordingUITests: ScreenmeUITestCase {
 
         run("record-screen")
         let review = app.windows["Tasks for Your Agent"]
-        XCTAssertTrue(review.waitForExistence(timeout: 60), "the review opens when the report is made")
+        let opened = review.waitForExistence(timeout: 60)
+        // macOS asks once per build signature, and only a person may answer.
+        let question = XCUIApplication(bundleIdentifier: "com.apple.UserNotificationCenter").staticTexts
+            .matching(NSPredicate(format: "value CONTAINS 'speech recognition' OR label CONTAINS 'speech recognition'")).firstMatch
+        try XCTSkipIf(!opened && question.exists, "macOS is asking to allow speech recognition for the test build: answer it, then run this again")
+        XCTAssertTrue(opened, "the review opens when the report is made")
         XCTAssertTrue(review.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Dropped pin 1'")).firstMatch.waitForExistence(timeout: 5))
         keep(review.screenshot(), "review")
         NSPasteboard.general.clearContents()

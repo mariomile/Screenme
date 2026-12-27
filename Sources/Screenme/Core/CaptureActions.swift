@@ -91,6 +91,7 @@ enum CaptureAction: CaseIterable {
     @MainActor @discardableResult
     func perform(_ item: CaptureItem) async -> Bool {
         guard isAvailable(for: item.kind) else { return false }
+        let item = item.named
         switch self {
         case .copy:
             Clipboard.copy(item)

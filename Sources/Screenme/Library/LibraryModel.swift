@@ -79,7 +79,7 @@ final class LibraryModel: ObservableObject {
     @Published var section = LibrarySection.all { didSet { refresh() } }
     @Published var query = "" { didSet { refresh() } }
     @Published var sort = Prefs[Pref.librarySort] { didSet { Prefs[Pref.librarySort] = sort; refresh() } }
-    @Published var selection: Set<UUID> = []
+    @Published var selection: Set<UUID> = [] { didSet { if selection != oldValue { isRenaming = false } } }
     /// The selected capture's name is being edited in the inspector.
     @Published var isRenaming = false
 
@@ -177,6 +177,11 @@ final class LibraryModel: ObservableObject {
     /// Runs `action` on the selection: on each capture where that makes sense, else on the only one selected.
     func perform(_ action: CaptureAction) {
         let items = selected.map(\.item)
+        // The capture that takes the place of the ones going, so the keys carry on from there.
+        if action == .trash, let last = entries.lastIndex(where: { selection.contains($0.id) }) {
+            let next = entries[last...].first { !selection.contains($0.id) } ?? entries[..<last].last { !selection.contains($0.id) }
+            selection = Set([next].compactMap { $0?.id })
+        }
         guard items.count != 1 else {
             Task { await action.perform(items[0]) }
             return
@@ -203,9 +208,10 @@ final class LibraryModel: ObservableObject {
     /// What `perform` can do with several captures at once.
     static let actionsForMany: [CaptureAction] = [.copy, .save, .reveal, .trash]
 
-    func rename(_ item: CaptureItem, to name: String) {
+    func rename(_ entry: LibraryEntry, to name: String) {
         isRenaming = false
-        history.rename(item.id, to: name)
+        // Return on a title Screenme worked out does not make it the user's.
+        if name != entry.title { history.rename(entry.id, to: name) }
     }
 
     /// Return in the grid: the name is edited in the inspector.

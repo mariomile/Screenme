@@ -32,9 +32,8 @@ enum CaptureAnalyzer {
             }
         }
 
-        let text = CaptureTextLines(lines)
-        var analysis = CaptureAnalysis(modified: modified, size: media.size, duration: media.duration, lines: text,
-                                       category: CategoryRules.category(source: item.source, text: text.text, isRecording: item.kind != .image))
+        var analysis = CaptureAnalysis(modified: modified, size: media.size, duration: media.duration, lines: lines,
+                                       category: CategoryRules.category(source: item.source, text: lines.map(\.text).joined(separator: "\n"), isRecording: item.kind != .image))
         if let previous, previous.sortedByModel {
             (analysis.category, analysis.title, analysis.keywords, analysis.sortedByModel) = (previous.category, previous.title, previous.keywords, true)
         }
@@ -75,16 +74,11 @@ enum CaptureAnalyzer {
     @Generable
     struct Insight {
         @Guide(description: "The one category that best describes what the capture shows.")
-        var category: Category
+        var category: CaptureCategory
         @Guide(description: "A specific title of two to six words for what the capture shows, such as 'Stripe payout settings' or 'Swift build error in Xcode'. Plain words, no quotes or trailing period.")
         var title: String
         @Guide(description: "Lowercase search keywords for topics, products, people or document types the capture is about.", .maximumCount(5))
         var keywords: [String]
-    }
-
-    @Generable
-    enum Category: String {
-        case code, design, website, document, chat, email, data, error, receipt, social, media, settings, other
     }
 
     private static let instructions = """
@@ -93,19 +87,23 @@ enum CaptureAnalyzer {
         Describe only what the details support; never invent names, numbers or products.
         """
 
-    /// Asks the model to sort a capture that was read.
-    static func sort(_ item: CaptureItem, _ analysis: CaptureAnalysis) async -> CaptureAnalysis {
+    /// Asks the model to sort a capture that was read. Nil when it cannot answer right now, so it can be asked again.
+    static func sort(_ item: CaptureItem, _ analysis: CaptureAnalysis) async -> CaptureAnalysis? {
         var analysis = analysis
         let prompt = prompt(for: item, analysis)
         var insight: Insight?
-        if let image = await frames(of: item, duration: analysis.duration, limit: 1).first { insight = await ask(prompt, image: image) }
-        // A picture can be too much for the model; the text alone still works.
-        if insight == nil { insight = await ask(prompt) }
+        do {
+            if let image = await frames(of: item, duration: analysis.duration, limit: 1).first { insight = try await ask(prompt, image: image) }
+            // A picture can be too much for the model; the text alone still works.
+            if insight == nil { insight = try await ask(prompt) }
+        } catch {
+            return nil
+        }
         guard let insight else {
             analysis.modelDeclined = true
             return analysis
         }
-        analysis.category = CaptureCategory(rawValue: insight.category.rawValue) ?? analysis.category
+        analysis.category = insight.category
         let title = insight.title.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         analysis.title = title.isEmpty ? nil : title
         analysis.keywords = Set(insight.keywords.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }).filter { !$0.isEmpty }.sorted()
@@ -124,20 +122,44 @@ enum CaptureAnalyzer {
         return parts.joined(separator: "\n\n")
     }
 
-    /// One fresh session per capture, so one capture never colors the next.
-    private static func ask(_ prompt: String) async -> Insight? {
-        try? await LanguageModelSession(instructions: instructions)
-            .respond(to: prompt, generating: Insight.self, options: GenerationOptions(temperature: 0.2)).content
+    /// One fresh session per capture, so one capture never colors the next. Nil when the model will not answer this one
+    /// (its guardrails, a language it does not speak); throws when it cannot answer now.
+    private static func ask(_ prompt: String) async throws -> Insight? {
+        try await unlessDeclined {
+            try await LanguageModelSession(instructions: instructions)
+                .respond(to: prompt, generating: Insight.self, options: GenerationOptions(temperature: 0.2)).content
+        }
     }
 
     /// With the picture, where the model can see (macOS 27).
-    private static func ask(_ prompt: String, image: CGImage) async -> Insight? {
+    private static func ask(_ prompt: String, image: CGImage) async throws -> Insight? {
         guard #available(macOS 27.0, *), SystemLanguageModel.default.capabilities.contains(.vision) else { return nil }
-        return try? await LanguageModelSession(instructions: instructions)
-            .respond(generating: Insight.self, options: GenerationOptions(temperature: 0.2)) {
-                prompt
-                Attachment(image).label("The capture")
-            }.content
+        return try await unlessDeclined {
+            try await LanguageModelSession(instructions: instructions)
+                .respond(generating: Insight.self, options: GenerationOptions(temperature: 0.2)) {
+                    prompt
+                    Attachment(image).label("The capture")
+                }.content
+        }
+    }
+
+    private static func unlessDeclined(_ answer: () async throws -> Insight) async throws -> Insight? {
+        do { return try await answer() } catch where isPassing(error) { throw error } catch { return nil }
+    }
+
+    /// Too many requests, or a model macOS has not finished downloading: nothing to do with the capture.
+    static func isPassing(_ error: any Error) -> Bool {
+        if #available(macOS 27.0, *) {
+            if case .assetsUnavailable = error as? SystemLanguageModel.Error { return true }
+            switch error as? LanguageModelError {
+            case .rateLimited, .timeout: return true
+            default: break
+            }
+        }
+        switch error as? LanguageModelSession.GenerationError {
+        case .rateLimited, .assetsUnavailable, .concurrentRequests: return true
+        default: return false
+        }
     }
 }
 

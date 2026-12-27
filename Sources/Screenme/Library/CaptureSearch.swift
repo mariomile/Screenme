@@ -59,7 +59,7 @@ enum CaptureSearch {
 
     /// Where the query's words are in the picture, as shares of it. Vision gives a box per line, so a word's place is
     /// worked out from its share of the line's characters.
-    static func boxes(of tokens: [String], in lines: CaptureTextLines, limit: Int = 24) -> [CGRect] {
+    static func boxes(of tokens: [String], in lines: [CaptureTextLine], limit: Int = 24) -> [CGRect] {
         guard !tokens.isEmpty else { return [] }
         var boxes: [CGRect] = []
         for line in lines {

@@ -60,7 +60,7 @@ private struct CaptureDetails: View {
                         // Once the field is in the window: asked for any earlier, the grid keeps the focus.
                         DispatchQueue.main.async { naming = true }
                     }
-                    .onSubmit { model.rename(item, to: name) }
+                    .onSubmit { model.rename(entry, to: name) }
                     .onExitCommand { model.isRenaming = false }
             } else {
                 Text(entry.title).font(.dsTitle).lineLimit(3).textSelection(.enabled)

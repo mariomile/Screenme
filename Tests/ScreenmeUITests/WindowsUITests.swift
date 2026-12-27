@@ -22,6 +22,11 @@ final class WindowsUITests: ScreenmeUITestCase {
         name.typeText("Checkout draft\r")
         XCTAssertTrue(library.staticTexts["Checkout draft"].waitForExistence(timeout: 3))
 
+        // The keys go back to the grid: Return names it again, Esc leaves it as it was.
+        library.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(name.waitForExistence(timeout: 3), "the grid should have the keys after a rename")
+        name.typeKey(.escape, modifierFlags: [])
+
         library.typeKey("f", modifierFlags: .command)
         library.typeText("draft")
         XCTAssertTrue(library.staticTexts["1 capture"].waitForExistence(timeout: 3), "the new name should be found")

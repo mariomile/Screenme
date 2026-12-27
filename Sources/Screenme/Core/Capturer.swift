@@ -170,7 +170,7 @@ enum Clipboard {
 
     static func copy(_ item: CaptureItem) {
         switch item.kind {
-        case .image: copyImage(at: item.url)
+        case .image: copyImage(at: item.outgoingFile())
         case .video: copyFiles([item.outgoingFile()])
         case .gif: copyGIF(at: item.outgoingFile())
         }

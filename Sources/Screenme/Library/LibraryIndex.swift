@@ -22,7 +22,7 @@ final class LibraryIndex: ObservableObject {
 
     /// How captures are looked at. Tests replace them.
     var read: @Sendable (CaptureItem, CaptureAnalysis?) async -> CaptureAnalyzer.Reading? = { await CaptureAnalyzer.read($0, previous: $1) }
-    var sort: @Sendable (CaptureItem, CaptureAnalysis) async -> CaptureAnalysis = { await CaptureAnalyzer.sort($0, $1) }
+    var sort: @Sendable (CaptureItem, CaptureAnalysis) async -> CaptureAnalysis? = { await CaptureAnalyzer.sort($0, $1) }
     var isModelAvailable: () -> Bool = { CaptureAnalyzer.isModelAvailable }
     /// Between two captures, so the Mac never feels it.
     var spacing = Duration.milliseconds(300)
@@ -54,22 +54,6 @@ final class LibraryIndex: ObservableObject {
     }
 
     private func loadSaved() async {
-        let items = history.items, directory = directory
-        let saved = await Task.detached(priority: .userInitiated) { () -> (analyses: [UUID: CaptureAnalysis], media: [UUID: Media], changed: Set<UUID>) in
-            var analyses: [UUID: CaptureAnalysis] = [:], media: [UUID: Media] = [:], changed: Set<UUID> = []
-            for item in items {
-                if let data = try? Data(contentsOf: Self.file(item.id, in: directory)),
-                   let analysis = try? JSONDecoder().decode(CaptureAnalysis.self, from: data), analysis.version == CaptureAnalysis.currentVersion {
-                    analyses[item.id] = analysis
-                    if CaptureAnalyzer.modificationDate(of: item.url) != analysis.modified { changed.insert(item.id) }
-                } else {
-                    media[item.id] = await Media.of(item)
-                }
-            }
-            return (analyses, media, changed)
-        }.value
-        (analyses, media, changed) = saved
-        isLoaded = true
         history.$items.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: .captureUpdated).receive(on: DispatchQueue.main).sink { [weak self] note in
             guard let self, let item = self.history.items.first(where: { $0.url == note.object as? URL }) else { return }
@@ -77,14 +61,38 @@ final class LibraryIndex: ObservableObject {
             self.unreadable.remove(item.id)
             self.sync()
         }.store(in: &subscriptions)
+        let items = history.items, directory = directory
+        let saved = await Task.detached(priority: .userInitiated) { () -> (analyses: [UUID: CaptureAnalysis], media: [UUID: Media], changed: Set<UUID>) in
+            var analyses: [UUID: CaptureAnalysis] = [:], media: [UUID: Media] = [:], changed: Set<UUID> = []
+            for item in items {
+                if let data = try? Data(contentsOf: Self.file(item.id, in: directory)),
+                   let analysis = try? JSONDecoder().decode(CaptureAnalysis.self, from: data) {
+                    analyses[item.id] = analysis
+                    if CaptureAnalyzer.modificationDate(of: item.url) != analysis.modified { changed.insert(item.id) }
+                } else {
+                    media[item.id] = await Media.of(item)
+                }
+            }
+            // Captures that went while nothing was watching, like the ones that expired at launch: their text goes too.
+            // An empty history more likely failed to load than lost every capture.
+            let live = Set(items.map(\.id.uuidString))
+            for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            where !live.isEmpty && !live.contains(file.deletingPathExtension().lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+            return (analyses, media, changed)
+        }.value
+        (analyses, media) = (saved.analyses, saved.media)
+        changed.formUnion(saved.changed)
+        isLoaded = true
         sync()
     }
 
     /// Forgets captures that are gone and starts on the ones to look at.
     private func sync() {
+        guard isLoaded else { return }
         let live = Set(history.items.map(\.id))
         let gone = Set(analyses.keys).union(media.keys).subtracting(live)
-        // An empty history more likely failed to load than lost every capture.
         if !gone.isEmpty, !live.isEmpty {
             analyses = analyses.filter { live.contains($0.key) }
             media = media.filter { live.contains($0.key) }
@@ -131,7 +139,9 @@ final class LibraryIndex: ObservableObject {
                 let sort = sort
                 let sorted = await Task.detached(priority: .background) { await sort(item, analysis) }.value
                 // An edit meanwhile: it is read again, and sorted after that.
-                if !changed.contains(item.id) { keep(sorted, print: nil, for: item) }
+                if let sorted, !changed.contains(item.id) { keep(sorted, print: nil, for: item) }
+                // The model is busy: the rest waits for the next capture, or the next launch.
+                if sorted == nil, !history.items.contains(where: needsReading) { return }
             }
             count()
             if toRead + toSort > 0 { try? await Task.sleep(for: spacing) }
@@ -156,20 +166,27 @@ final class LibraryIndex: ObservableObject {
 
     /// The captures that look like `id`, nearest first.
     func similar(to id: UUID, limit: Int = 6) async -> [UUID] {
-        let others = history.items.map(\.id).filter { $0 != id && analyses[$0] != nil }, directory = directory
-        return await Task.detached(priority: .userInitiated) {
-            func print(_ id: UUID) -> [Float]? {
-                guard let data = try? Data(contentsOf: Self.printFile(id, in: directory)), !data.isEmpty else { return nil }
-                return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-            }
-            guard let target = print(id) else { return [] }
-            let near = others.compactMap { other -> (id: UUID, distance: Float)? in
-                guard !Task.isCancelled, let candidate = print(other), candidate.count == target.count else { return nil }
-                let distance = vDSP.distanceSquared(target, candidate).squareRoot()
-                return distance < Self.alike ? (other, distance) : nil
-            }
-            return near.sorted { $0.distance < $1.distance }.prefix(limit).map(\.id)
-        }.value
+        let others = history.items.map(\.id).filter { $0 != id && analyses[$0] != nil }
+        // A capture read a moment ago: its print may still be on its way to the disk.
+        await withCheckedContinuation { done in writer.async { done.resume() } }
+        return await Self.nearest(id, among: others, in: directory, limit: limit)
+    }
+
+    /// Off the main actor, and stops when its caller does, as when the selection moves on.
+    nonisolated private static func nearest(_ id: UUID, among others: [UUID], in directory: URL, limit: Int) async -> [UUID] {
+        func print(_ id: UUID) -> [Float]? {
+            guard let data = try? Data(contentsOf: printFile(id, in: directory)), !data.isEmpty else { return nil }
+            return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        }
+        guard let target = print(id) else { return [] }
+        var near: [(id: UUID, distance: Float)] = []
+        for other in others {
+            if Task.isCancelled { return [] }
+            guard let candidate = print(other), candidate.count == target.count else { continue }
+            let distance = vDSP.distanceSquared(target, candidate).squareRoot()
+            if distance < alike { near.append((other, distance)) }
+        }
+        return near.sorted { $0.distance < $1.distance }.prefix(limit).map(\.id)
     }
 
     /// The distance between feature prints under which two captures count as similar.

@@ -117,7 +117,7 @@ extension EditorController {
         let panel = NSSavePanel()
         panel.directoryURL = Storage.saveDirectory
         panel.canCreateDirectories = true
-        let stem = item.url.deletingPathExtension().lastPathComponent
+        let stem = (item.named.fileName as NSString).deletingPathExtension
         let startJPEG = ImageFormat(of: item.url) == .jpg
         panel.allowedContentTypes = [startJPEG ? .jpeg : .png]
         panel.nameFieldStringValue = "\(stem).\(startJPEG ? "jpg" : "png")"
@@ -154,7 +154,7 @@ extension EditorController {
     func shareFile() -> URL? {
         canvas?.finishTextEditing()
         guard let (image, type) = flatten(for: item.url), let data = encode(image, as: type) else { return nil }
-        return TemporaryCopies.write(data, named: item.url.lastPathComponent)
+        return TemporaryCopies.write(data, named: item.named.fileName)
     }
 
     // MARK: Closing

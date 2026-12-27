@@ -24,6 +24,13 @@ struct CaptureItem: Identifiable, Hashable {
         self.source = source
     }
 
+    /// With the name it has in the Library now: a card, a pin or an editor may hold the capture from before it was named.
+    @MainActor var named: CaptureItem {
+        var item = self
+        if let known = CaptureHistory.shared.items.first(where: { $0.id == id }) { item.name = known.name }
+        return item
+    }
+
     /// The file name for a copy that leaves: the user's name for it, made safe for a file, or the file's own.
     var fileName: String {
         let safe = name?.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")

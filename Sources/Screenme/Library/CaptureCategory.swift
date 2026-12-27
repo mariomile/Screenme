@@ -1,7 +1,9 @@
 import AppKit
+import FoundationModels
 
 /// What a capture shows, as the Library files it. A fixed set, so the sidebar stays short and the on-device model
 /// chooses rather than invents. Ported from Screendrop (CC0).
+@Generable
 enum CaptureCategory: String, Codable, CaseIterable, Identifiable {
     case code, design, website, document, chat, email, data, error, receipt, social, media, settings, other
 
