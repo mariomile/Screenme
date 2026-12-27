@@ -674,7 +674,7 @@ private struct ScriptParagraph: View, Equatable {
             .disabled(timestamp == nil)
             .help(timestamp == nil ? "This paragraph was cut from the video" : "Jump here")
 
-            TranscriptFlowLayout(spacingY: 5) {
+            FlowLayout(spacingY: 5) {
                 if let leadingPause {
                     pauseChip(leadingPause)
                 }
@@ -1303,51 +1303,6 @@ private struct StudioVocabularyEditor: View {
                     .inspectorField(height: 140)
                 InspectorHint("Names and jargon the transcriber should expect, one per line, like Cloudflare or Durable Objects.")
             }
-        }
-    }
-}
-
-// MARK: - Flow layout
-
-/// Left-aligned wrapping for the script's words. Spacing between words
-/// lives in the words' own padding, so a selection across words reads as
-/// one highlight; the layout only separates lines.
-struct TranscriptFlowLayout: Layout {
-    var spacingX: CGFloat = 0
-    var spacingY: CGFloat = 3
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 240
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = 0
-                y += rowHeight + spacingY
-                rowHeight = 0
-            }
-            x += size.width + spacingX
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: width, height: y + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                x = bounds.minX
-                y += rowHeight + spacingY
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacingX
-            rowHeight = max(rowHeight, size.height)
         }
     }
 }

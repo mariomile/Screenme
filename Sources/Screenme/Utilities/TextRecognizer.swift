@@ -6,7 +6,7 @@ import Vision
 enum TextRecognizer {
     /// Recognized text in reading order. Honors `Pref.ocrKeepLineBreaks` unless `keepLineBreaks` is given, and
     /// `Pref.ocrDetectQR`. When the selection is mostly a QR or barcode, returns just its payload.
-    /// `priority` is lower for work nobody waits for, like indexing History.
+    /// `priority` is lower for work nobody waits for.
     static func recognize(_ image: CGImage, priority: TaskPriority = .userInitiated, keepLineBreaks: Bool? = nil) async throws -> String {
         let keepLineBreaks = keepLineBreaks ?? Prefs[Pref.ocrKeepLineBreaks]
         let detectCodes = Prefs[Pref.ocrDetectQR]
@@ -14,6 +14,15 @@ enum TextRecognizer {
         return try await Task.detached(priority: priority) {
             try run(image, keepLineBreaks: keepLineBreaks, detectCodes: detectCodes, language: language)
         }.value
+    }
+
+    /// Every line of text in reading order with where it is, then the payload of every code, for the Library.
+    /// Runs at the priority of the task that asks.
+    static func lines(in image: CGImage) async throws -> [CaptureTextLine] {
+        let (rows, codes) = try read(image, detectCodes: Prefs[Pref.ocrDetectQR], language: Prefs[Pref.ocrLanguage])
+        func shown(_ box: CGRect) -> CGRect { CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height) }
+        return rows.joined().map { CaptureTextLine(text: $0.text.replacingOccurrences(of: "\n", with: " "), box: shown($0.box)) }
+            + codePayloads(codes).map { CaptureTextLine(text: $0.replacingOccurrences(of: "\n", with: " ")) }
     }
 
     /// Boxes around the text `SensitiveInfo` flags and around faces, in image pixels with a top-left origin, one per match.
@@ -31,8 +40,8 @@ enum TextRecognizer {
         (try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? []
     }
 
-    /// `language` is a Vision identifier, or empty to detect it.
-    private static func run(_ image: CGImage, keepLineBreaks: Bool, detectCodes: Bool, language: String) throws -> String {
+    /// The text as rows of lines, and the codes when asked. `language` is a Vision identifier, or empty to detect it.
+    private static func read(_ image: CGImage, detectCodes: Bool, language: String) throws -> (rows: [[Line]], codes: [VNBarcodeObservation]) {
         let textRequest = VNRecognizeTextRequest()
         textRequest.recognitionLevel = .accurate
         textRequest.usesLanguageCorrection = true
@@ -47,16 +56,19 @@ enum TextRecognizer {
         if detectCodes { requests.append(barcodeRequest) }
 
         try VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
+        return (readingOrder(textRequest.results ?? []), detectCodes ? barcodeRequest.results ?? [] : [])
+    }
 
-        let payloads = detectCodes ? codePayloads(barcodeRequest.results ?? []) : []
-        let lines = readingOrder(textRequest.results ?? [])
-        let text = format(lines, keepLineBreaks: keepLineBreaks)
+    private static func run(_ image: CGImage, keepLineBreaks: Bool, detectCodes: Bool, language: String) throws -> String {
+        let (rows, codes) = try read(image, detectCodes: detectCodes, language: language)
+        let payloads = codePayloads(codes)
+        let text = format(rows, keepLineBreaks: keepLineBreaks)
 
         guard !payloads.isEmpty else { return text }
         let payloadText = payloads.joined(separator: "\n")
 
         // The selection is mostly the code (or has no text): the payload is what the user wants.
-        let coverage = largestCodeCoverage(barcodeRequest.results ?? [])
+        let coverage = largestCodeCoverage(codes)
         if text.isEmpty || coverage >= 0.3 { return payloadText }
 
         // Text first, then the code, unless the text already contains it.

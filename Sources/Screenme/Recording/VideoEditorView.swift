@@ -204,7 +204,7 @@ struct VideoEditorView: View {
             Button(CaptureAction.saveAs.title(for: model.item.kind)) { model.perform(.saveAs) }
                 .help(title: "Save As", "Exports with these settings where you choose.")
             Button("Done") { model.perform(.done) }
-                .help(title: "Done (Return)", "Exports your edit as a new capture in History (copied too when Copy file to clipboard is on in Settings > Recording), then closes.")
+                .help(title: "Done (Return)", "Exports your edit as a new capture in the Library (copied too when Copy file to clipboard is on in Settings > Recording), then closes.")
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
         }

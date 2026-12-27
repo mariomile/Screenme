@@ -46,7 +46,7 @@ final class CaptureCoordinator {
             if let lastCapture { PinWindow.pin(lastCapture) }
             return
         case .openHistory:
-            HistoryWindow.show()
+            LibraryWindow.show()
             return
         case .toggleDesktopIcons:
             DesktopIcons.toggle()
@@ -202,12 +202,13 @@ final class CaptureCoordinator {
         return try await Capturer.screenshot(result.target)
     }
 
-    /// Writes the capture, adds it to History and follows its plan. The notch cover, the watermark and the encoding
+    /// Writes the capture, adds it to the Library and follows its plan. The notch cover, the watermark and the encoding
     /// run off the main thread; meanwhile a Quick Access card already shows the picture from memory and waits for the file.
     @discardableResult
     private func deliver(_ shot: Shot) async throws -> CaptureItem {
-        let item = CaptureItem(url: Storage.newURL(extension: Prefs[Pref.imageFormat].fileExtension), kind: .image)
-        if let target = shot.target { CaptureContexts.record(CaptureContexts.context(of: target), for: item.url) }
+        let context = shot.target.map(CaptureContexts.context(of:))
+        let item = CaptureItem(url: Storage.newURL(extension: Prefs[Pref.imageFormat].fileExtension), kind: .image, source: context?.source)
+        if let context { CaptureContexts.record(context, for: item.url) }
         let cover = shot.target.flatMap(Notch.cover(for:))
         Sounds.shutter()
         let picture = Task.detached(priority: .userInitiated) { [image = shot.image] in
@@ -263,7 +264,7 @@ final class CaptureCoordinator {
 
     /// Stops the recording and delivers it. Busy until then, so a new capture cannot start
     /// while a recording is still turning into a GIF. `reportForAI`: also make a Report for AI, after the busy window.
-    /// `quietly`: only added to History, without the after-recording actions, as for an agent's recording.
+    /// `quietly`: only added to the Library, without the after-recording actions, as for an agent's recording.
     /// A recording for an agent always becomes its report: copied, or opened as tasks to review (`AgentDelivery`).
     @discardableResult
     func stopRecording(reportForAI: Bool = Prefs[Pref.afterRecordingAIReport], quietly: Bool = false) async -> CaptureItem? {
@@ -349,7 +350,7 @@ final class CaptureCoordinator {
 
     // MARK: After capture
 
-    /// Makes `item` the last capture (for Pin Last Capture) and adds it to History, without the after-capture
+    /// Makes `item` the last capture (for Pin Last Capture) and adds it to the Library, without the after-capture
     /// actions. For a new file that opens somewhere itself, like a combined image.
     func record(_ item: CaptureItem) {
         lastCapture = item
@@ -362,7 +363,7 @@ final class CaptureCoordinator {
         if plan.presentation == .quickAccess { QuickAccess.shared.show(item, preview: preview, file: file) }
         _ = try await file.value
         if plan.copy { Clipboard.copy(item) }
-        if plan.save { _ = try? Storage.save(item.url) }
+        if plan.save { _ = try? Storage.save(item) }
         if plan.pin { PinWindow.pin(item) }
         if plan.presentation == .editor { item.kind == .image ? AnnotationEditor.open(item) : VideoEditor.open(item) }
     }
@@ -382,7 +383,7 @@ final class CaptureCoordinator {
 }
 
 /// What happens to a new capture, from the after-capture settings: the file actions, then where it opens.
-/// Empty, it is only written and added to History, as for an agent's capture.
+/// Empty, it is only written and added to the Library, as for an agent's capture.
 struct AfterCapture: Equatable {
     enum Presentation { case editor, quickAccess, none }
 

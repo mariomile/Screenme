@@ -8,11 +8,15 @@ enum ScreenmePaths {
     /// The setting that holds the save folder's path.
     static let saveFolderKey = "saveDirectory"
 
-    /// `~/Library/Application Support/Screenme/Captures`.
-    static var captures: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Screenme/Captures", isDirectory: true)
+    /// `~/Library/Application Support/Screenme`: the captures, their history and what the Library knows about them.
+    /// UI tests launch the app with `-ScreenmeDataFolder <path>`, so a run never touches the user's captures.
+    static var support: URL {
+        if let path = UserDefaults.standard.string(forKey: "ScreenmeDataFolder") { return URL(fileURLWithPath: path, isDirectory: true) }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Screenme", isDirectory: true)
     }
+
+    /// `~/Library/Application Support/Screenme/Captures`.
+    static var captures: URL { support.appendingPathComponent("Captures", isDirectory: true) }
 
     /// The save folder as the app's settings name it, the Desktop until it is changed. Read from the app's
     /// defaults domain, so it works from the command line too.

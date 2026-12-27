@@ -118,7 +118,7 @@ enum Tool: String, CaseIterable {
         case .listCaptures:
             "List recent Screenme captures, newest first: one file path per line."
         case .searchCaptures:
-            "Find captures in Screenme's History by the text in them (recognized on this Mac), a date like 2026-10-22 or yesterday, "
+            "Find captures in Screenme's Library by the text in them (recognized on this Mac), a date like 2026-10-22 or yesterday, "
                 + "or a kind (screenshot, recording, gif). Returns paths, newest first, with the matching text."
         case .readText:
             "Return the text in a screenshot, recognized on this Mac (QR codes too). path defaults to the newest capture."

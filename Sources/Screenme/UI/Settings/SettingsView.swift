@@ -31,7 +31,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .text: "Text Recognition"
         case .shortcuts: "Shortcuts"
         case .permissions: "Permissions"
-        case .history: "History"
+        case .history: "Library"
         case .about: "About"
         }
     }
@@ -46,7 +46,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .text: "text.viewfinder"
         case .shortcuts: "command"
         case .permissions: "lock.shield.fill"
-        case .history: "clock.arrow.circlepath"
+        case .history: "square.stack.3d.up"
         case .about: "info.circle.fill"
         }
     }
@@ -62,7 +62,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .text: "ocr detect codes"
         case .shortcuts: "keyboard keys hotkeys macos"
         case .permissions: "privacy screen recording microphone camera accessibility relaunch"
-        case .history: "keep captures for delete storage"
+        case .history: "history keep captures for delete storage"
         case .about: "version update github license"
         }
     }
@@ -70,7 +70,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     /// True when every word of `query` is in the page's title, its settings or their synonyms.
     func matches(_ query: String) -> Bool {
         let settings = AgentSetting.all.filter { $0.section == self }.flatMap { [$0.key, $0.summary] }
-        return HistorySearch.matches(HistorySearch.tokens(query), details: ([title, synonyms] + settings).joined(separator: " "), imageText: nil)
+        return CaptureSearch.matches(CaptureSearch.tokens(query), details: ([title, synonyms] + settings).joined(separator: " "), imageText: nil)
     }
 }
 

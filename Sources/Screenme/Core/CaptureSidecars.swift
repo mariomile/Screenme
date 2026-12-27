@@ -6,7 +6,7 @@ extension Notification.Name {
     static let captureTrashed = Notification.Name("ScreenmeCaptureTrashed")
 }
 
-/// The hidden files that belong to a capture and live next to it. Hidden (a leading dot) so History, the command
+/// The hidden files that belong to a capture and live next to it. Hidden (a leading dot) so the Library, the command
 /// line's capture listing and Finder never show them as captures. Save, Save As, drag out, Copy and Share use
 /// the capture file and never a sidecar.
 enum Sidecar: CaseIterable {

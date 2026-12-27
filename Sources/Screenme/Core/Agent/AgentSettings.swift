@@ -225,7 +225,7 @@ extension AgentSetting {
         text(Pref.ocrLanguage, .text, "Language code for text recognition, like it or en-US; empty detects it."),
         text(Pref.translateTarget, .text, "Language code to translate into; empty is the system language."),
 
-        integer(Pref.historyDays, .history, "Days captures stay in History; 0 forever.", options: [1, 7, 14, 30, 90, 365, 0]),
+        integer(Pref.historyDays, .history, "Days captures stay in the Library; 0 forever.", options: [1, 7, 14, 30, 90, 365, 0]),
     ]
 
     static func named(_ key: String) -> AgentSetting? {

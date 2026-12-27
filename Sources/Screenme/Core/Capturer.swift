@@ -66,34 +66,34 @@ enum Storage {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
-    /// Copies a capture to the save folder, never overwriting an existing file.
+    /// Copies a capture to the save folder under its `fileName`, never overwriting an existing file.
     @discardableResult
-    static func save(_ url: URL) throws -> URL {
+    static func save(_ item: CaptureItem) throws -> URL {
         let folder = saveDirectory
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // The names never run out, so there is always a first free one.
-        let destination = saveNames(for: url).lazy.map { folder.appendingPathComponent($0) }
+        let destination = saveNames(for: item.fileName).lazy.map { folder.appendingPathComponent($0) }
             .first { !FileManager.default.fileExists(atPath: $0.path) }!
-        try FileManager.default.copyItem(at: url, to: destination)
+        try FileManager.default.copyItem(at: item.url, to: destination)
         return destination
     }
 
-    /// The copy of `url` that `save` already put in the save folder, if its bytes still match the capture.
+    /// The copy of `item` that `save` already put in the save folder, if its bytes still match the capture.
     /// Looks where `save` would have written it, up to the first free name.
-    static func savedCopy(of url: URL) -> URL? {
+    static func savedCopy(of item: CaptureItem) -> URL? {
         let folder = saveDirectory
-        for name in saveNames(for: url) {
+        for name in saveNames(for: item.fileName) {
             let candidate = folder.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: candidate.path) else { return nil }
-            if FileManager.default.contentsEqual(atPath: candidate.path, andPath: url.path) { return candidate }
+            if FileManager.default.contentsEqual(atPath: candidate.path, andPath: item.url.path) { return candidate }
         }
         return nil
     }
 
-    /// The names `save` tries for a copy of `url`, in order: "name.ext", then "name 2.ext", "name 3.ext" and so on.
-    private static func saveNames(for url: URL) -> some Sequence<String> {
-        let base = url.deletingPathExtension().lastPathComponent
-        return (1...).lazy.map { $0 == 1 ? url.lastPathComponent : "\(base) \($0).\(url.pathExtension)" }
+    /// The names `save` tries for a copy of `fileName`, in order: "name.ext", then "name 2.ext", "name 3.ext" and so on.
+    private static func saveNames(for fileName: String) -> some Sequence<String> {
+        let name = fileName as NSString
+        return (1...).lazy.map { $0 == 1 ? fileName : "\(name.deletingPathExtension) \($0).\(name.pathExtension)" }
     }
 
     /// Asks where to save a copy of `url`, replacing a file the user chose to overwrite.
@@ -156,10 +156,10 @@ enum Clipboard {
         board.writeObjects([entry])
     }
 
-    static func copyFile(at url: URL) {
+    static func copyFiles(_ urls: [URL]) {
         let board = NSPasteboard.general
         board.clearContents()
-        board.writeObjects([url as NSURL])
+        board.writeObjects(urls.map { $0 as NSURL })
     }
 
     static func copyText(_ text: String) {
@@ -171,8 +171,8 @@ enum Clipboard {
     static func copy(_ item: CaptureItem) {
         switch item.kind {
         case .image: copyImage(at: item.url)
-        case .video: copyFile(at: item.url)
-        case .gif: copyGIF(at: item.url)
+        case .video: copyFiles([item.outgoingFile()])
+        case .gif: copyGIF(at: item.outgoingFile())
         }
     }
 

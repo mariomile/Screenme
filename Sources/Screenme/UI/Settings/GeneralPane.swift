@@ -27,7 +27,7 @@ struct GeneralPane: View {
             } header: {
                 Text("Saving")
             } footer: {
-                Text("Save, the Save to folder options and auto-save put screenshots and recordings here. Captures also stay in History.")
+                Text("Save, the Save to folder options and auto-save put screenshots and recordings here. Captures also stay in the Library.")
             }
 
             Section("Feedback") {
@@ -46,7 +46,7 @@ struct GeneralPane: View {
             } header: {
                 Text("Menu bar")
             } footer: {
-                Text("Click the menu bar icon to capture, record or open History. Closing this window keeps Screenme running.")
+                Text("Click the menu bar icon to capture, record or open the Library. Closing this window keeps Screenme running.")
             }
         }
         .formStyle(.grouped)

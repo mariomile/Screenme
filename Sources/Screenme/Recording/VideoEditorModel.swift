@@ -17,13 +17,13 @@ struct VideoEditorDelivery: Sendable {
 
     static let live = VideoEditorDelivery(record: { CaptureCoordinator.shared.record($0) }, copy: { Clipboard.copy($0) })
 
-    /// Done: the export becomes the latest capture in History, and is copied when Copy file to clipboard is on.
+    /// Done: the export becomes the latest capture in the Library, and is copied when Copy file to clipboard is on.
     @MainActor func finished(_ item: CaptureItem) {
         record(item)
         if Prefs[Pref.afterRecordingCopy] { copy(item) }
     }
 
-    /// Save already put the file where the user asked; the new file still goes to History.
+    /// Save already put the file where the user asked; the new file still goes to the Library.
     @MainActor func saved(_ item: CaptureItem) {
         record(item)
     }

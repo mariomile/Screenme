@@ -103,13 +103,6 @@ final class RecordingUITests: ScreenmeUITestCase {
         return anchor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x - anchor.frame.minX, dy: point.y - anchor.frame.minY))
     }
 
-    private func keep(_ screenshot: XCUIScreenshot, _ name: String) {
-        let attachment = XCTAttachment(screenshot: screenshot)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
     /// Opens the picker and takes the whole screen with Return, which shows the bar.
     private func openBar() {
         let before = app.windows.count + app.dialogs.count

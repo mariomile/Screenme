@@ -123,14 +123,18 @@ enum AgentAPI {
         case .searchHistory:
             let query = try arguments.string("query") ?? ""
             let limit = try arguments.integer("limit") ?? 20
-            let tokens = HistorySearch.tokens(query)
-            let history = CaptureHistory.shared
-            let found = history.items.filter { item in
-                tokens.isEmpty || HistorySearch.matches(tokens, details: searchText(for: item), imageText: history.recognizedText[item.url])
-            }
+            let tokens = CaptureSearch.tokens(query)
+            let index = LibraryIndex.shared
+            await index.load()
+            let found = CaptureHistory.shared.items.filter { CaptureSearch.matches(tokens, $0, index.analyses[$0.id]) }
             return ["results": found.prefix(max(limit, 1)).map { item -> [String: Any] in
                 var entry: [String: Any] = ["path": item.url.path, "kind": item.kind.rawValue, "date": item.date.ISO8601Format()]
-                if let excerpt = HistorySearch.excerpt(of: history.recognizedText[item.url], matching: tokens) { entry["excerpt"] = excerpt }
+                let analysis = index.analyses[item.id]
+                entry["name"] = item.name
+                entry["app"] = item.source?.app
+                entry["window"] = item.source?.window
+                entry["category"] = analysis?.category.title
+                if let excerpt = CaptureSearch.excerpt(of: analysis?.text, matching: tokens) { entry["excerpt"] = excerpt }
                 return entry
             }]
 
@@ -198,7 +202,7 @@ enum AgentAPI {
         }
     }
 
-    /// The capture at `path`: the History entry when there is one, so the date and context are the capture's.
+    /// The capture at `path`: the Library entry when there is one, so the date and context are the capture's.
     private static func capture(at arguments: AgentArguments) throws -> CaptureItem {
         guard let path = try arguments.string("path"), !path.isEmpty else { throw AgentError("path is missing") }
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL

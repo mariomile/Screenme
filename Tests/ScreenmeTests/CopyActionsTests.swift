@@ -26,21 +26,21 @@ final class CopyActionsTests: PrefsSandboxTestCase {
     func testSavedCopyIsFoundUnderItsOwnOrANumberedName() throws {
         let capture = folder.appendingPathComponent("Shot.png")
         try Data("new".utf8).write(to: capture)
-        XCTAssertNil(Storage.savedCopy(of: capture))
+        XCTAssertNil(Storage.savedCopy(of: CaptureItem(url: capture, kind: .image)))
 
         // A different file already holds the name: Save wrote "Shot 2.png".
         try Data("old".utf8).write(to: Storage.saveDirectory.appendingPathComponent("Shot.png"))
-        let saved = try Storage.save(capture)
+        let saved = try Storage.save(CaptureItem(url: capture, kind: .image))
         XCTAssertEqual(saved.lastPathComponent, "Shot 2.png")
-        XCTAssertEqual(Storage.savedCopy(of: capture), saved)
+        XCTAssertEqual(Storage.savedCopy(of: CaptureItem(url: capture, kind: .image)), saved)
     }
 
     func testAnEditedCaptureNoLongerMatchesItsSavedCopy() throws {
         let capture = folder.appendingPathComponent("Shot.png")
         try Data("before".utf8).write(to: capture)
-        try Storage.save(capture)
+        try Storage.save(CaptureItem(url: capture, kind: .image))
         try Data("after".utf8).write(to: capture)
-        XCTAssertNil(Storage.savedCopy(of: capture))
+        XCTAssertNil(Storage.savedCopy(of: CaptureItem(url: capture, kind: .image)))
     }
 
     func testCopyImageWritesOneItemWithTheImageAndTheFile() throws {

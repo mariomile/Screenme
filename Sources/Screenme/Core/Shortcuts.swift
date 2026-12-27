@@ -38,7 +38,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: "Record Screen"
         case .annotateForAI: "Annotate for AI"
         case .pinLastCapture: "Pin Last Capture"
-        case .openHistory: "Capture History"
+        case .openHistory: "Library"
         case .toggleDesktopIcons: "Hide/Show Desktop Icons"
         }
     }
@@ -60,7 +60,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: "Record an area, a window or the screen as a video or a GIF. Press again to stop."
         case .annotateForAI: "Talk and draw to show an agent what to fix. Tap the shortcut to record the screen under the pointer with your voice, hold it and move the pointer to draw, tap again to stop: the report is copied, ready to paste."
         case .pinLastCapture: "Keeps your last screenshot floating above all windows, as a reference while you work."
-        case .openHistory: "Browse, reopen, share or combine everything you captured recently."
+        case .openHistory: "Find anything you captured by its text, app or category, then reopen, share or combine it."
         case .toggleDesktopIcons: "Hides the icons on your desktop for clean screenshots. Run it again to show them."
         }
     }
@@ -87,7 +87,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: "record.circle"
         case .annotateForAI: "scribble.variable"
         case .pinLastCapture: "pin"
-        case .openHistory: "clock.arrow.circlepath"
+        case .openHistory: "square.stack.3d.up"
         case .toggleDesktopIcons: "eye.slash"
         }
     }
