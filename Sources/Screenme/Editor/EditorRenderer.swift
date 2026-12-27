@@ -9,38 +9,75 @@ enum EditorRenderer {
     ///   - layout: where the image sits, and the background around it if any. `state.background` is not read.
     ///   - baseScale: device pixels per context unit before any transform (the window's backing scale on screen, 1 for bitmaps). Needed because CoreGraphics shadows ignore the CTM.
     ///   - hideTextOf: the text annotation being edited inline: its backdrop is drawn, its glyphs are not.
+    /// - Returns: false when the picture could not be drawn, for want of memory: what is in `ctx` must not be saved.
+    @discardableResult
     static func render(state: EditState, layout: Layout, source: ImageSource, unit: CGFloat, ctx: CGContext,
-                       baseScale: CGFloat, hideTextOf: UUID? = nil) {
+                       baseScale: CGFloat, hideTextOf: UUID? = nil) -> Bool {
         let canvas = CGRect(origin: .zero, size: layout.canvasSize)
-        let content = layout.contentRect
-
         ctx.saveGState()
+        defer { ctx.restoreGState() }
         ctx.clip(to: canvas)
         ctx.interpolationQuality = .high
+        if let bg = layout.background { drawBackground(bg.fill, in: canvas, ctx: ctx) }
 
+        // The effects are bitmaps. Zoomed in, more pixels than the file will have would show nothing more.
+        let scale = min(hypot(ctx.ctm.a, ctx.ctm.b) * baseScale, max(1, state.outputScale) * 1.01)
+        func drawPicture(_ ctx: CGContext, baseScale: CGFloat) -> Bool {
+            Self.drawPicture(state: state, layout: layout, source: source, unit: unit, ctx: ctx, baseScale: baseScale,
+                             effectScale: scale, hideTextOf: hideTextOf)
+        }
+        guard let projection = layout.projection else { return drawPicture(ctx, baseScale: baseScale) }
+
+        // Only what is on screen, on whole pixels of the bitmap.
+        let shown = ctx.boundingBoxOfClipPath.intersection(canvas)
+        guard !shown.isEmpty else { return true }
+        let area = onPixels(shown, scale: scale)
+        let flat = onPixels(projection.visible(pictureReach(state: state, layout: layout, unit: unit), in: area), scale: scale)
+        guard !flat.isEmpty else { return true }
+        var drawn = true
+        guard let layer = source.layer(flat, scale: scale, draw: { drawn = drawPicture($0, baseScale: 1) }), drawn,
+              let turned = source.projected(layer, from: flat, by: projection, onto: area, scale: scale) else { return false }
+        drawImage(turned, in: area, ctx: ctx)
+        return true
+    }
+
+    /// `rect` grown to whole pixels at `scale` per unit: a bitmap of any part then samples the picture at the same
+    /// places, and nothing shimmers while the canvas moves.
+    private static func onPixels(_ rect: CGRect, scale: CGFloat) -> CGRect {
+        guard !rect.isEmpty else { return .zero }
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale).integral
+        return CGRect(x: pixels.minX / scale, y: pixels.minY / scale, width: pixels.width / scale, height: pixels.height / scale)
+    }
+
+    /// Everything on the background: the image with its frame and shadow, and the annotations.
+    private static func drawPicture(state: EditState, layout: Layout, source: ImageSource, unit: CGFloat, ctx: CGContext,
+                                    baseScale: CGFloat, effectScale: CGFloat, hideTextOf: UUID?) -> Bool {
+        let content = layout.contentRect
         var radius: CGFloat = 0
         if let bg = layout.background {
             radius = min(CGFloat(bg.cornerRadius) * unit, min(content.width, content.height) / 2)
-            drawBackground(bg.fill, in: canvas, ctx: ctx)
-            if bg.shadow > 0.001 {
-                drawShadow(of: content, radius: radius, strength: bg.shadow, unit: unit, ctx: ctx, baseScale: baseScale)
-            }
+            drawFrame(bg, border: layout.borderWidth, around: content, radius: radius, unit: unit, ctx: ctx, baseScale: baseScale)
         }
 
-        // The image and everything that reads its pixels.
         ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: content, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
-        ctx.translateBy(x: layout.docOffset.x, y: layout.docOffset.y)
-        ctx.clip(to: layout.cropRect)
-
-        if state.canvasFill.a > 0 {
-            ctx.setFillColor(state.canvasFill.cgColor)
-            ctx.fill(layout.cropRect)
+        if let blur = layout.background?.blur, blur.isActive {
+            let key = ImageSource.BlurKey(blur: blur, crop: layout.cropRect, scale: effectScale, fill: state.canvasFill, dim: state.spotlightDim,
+                                          marks: state.annotations.filter { $0.kind.isInImage })
+            let blurred = source.progressivelyBlurred(key) { layer in
+                drawImageLayer(state: state, crop: layout.cropRect, source: source, unit: unit, ctx: layer, baseScale: 1)
+            }
+            guard let blurred else {
+                ctx.restoreGState()
+                return false
+            }
+            drawImage(blurred, in: content, ctx: ctx)
+        } else {
+            source.forgetBlur()
+            ctx.translateBy(x: layout.docOffset.x, y: layout.docOffset.y)
+            drawImageLayer(state: state, crop: layout.cropRect, source: source, unit: unit, ctx: ctx, baseScale: baseScale)
         }
-        drawBase(source, ctx: ctx, baseScale: baseScale)
-        for a in state.annotations { drawRedaction(a, source: source, unit: unit, ctx: ctx) }
-        drawSpotlights(state.annotations, dim: state.spotlightDim, crop: layout.cropRect, ctx: ctx)
         ctx.restoreGState()
 
         // Annotations may spill past the image onto the background. Without one the image fills the canvas.
@@ -48,12 +85,41 @@ enum EditorRenderer {
         ctx.translateBy(x: layout.docOffset.x, y: layout.docOffset.y)
         drawAnnotations(state.annotations, unit: unit, ctx: ctx, baseScale: baseScale, hideTextOf: hideTextOf)
         ctx.restoreGState()
-        ctx.restoreGState()
+        return true
+    }
+
+    /// The cropped image with its redactions, without the look around it, at most `maxPixels` on a side.
+    static func preview(of state: EditState, source: ImageSource, maxPixels: CGFloat) -> CGImage? {
+        let crop = state.cropRect
+        return source.layer(crop, scale: min(1, maxPixels / max(crop.width, crop.height))) { ctx in
+            drawImageLayer(state: state, crop: crop, source: source, unit: source.unit, ctx: ctx, baseScale: 1)
+        }
+    }
+
+    /// The image and everything that reads its pixels, in document coordinates.
+    private static func drawImageLayer(state: EditState, crop: CGRect, source: ImageSource, unit: CGFloat, ctx: CGContext, baseScale: CGFloat) {
+        ctx.clip(to: crop)
+        if state.canvasFill.a > 0 {
+            ctx.setFillColor(state.canvasFill.cgColor)
+            ctx.fill(crop)
+        }
+        drawBase(source, ctx: ctx, baseScale: baseScale)
+        for a in state.annotations { drawRedaction(a, source: source, unit: unit, ctx: ctx) }
+        drawSpotlights(state.annotations, dim: state.spotlightDim, crop: crop, ctx: ctx)
+    }
+
+    /// The part of the canvas, and past its edges, that the flat picture paints: what a perspective has to turn.
+    private static func pictureReach(state: EditState, layout: Layout, unit: CGFloat) -> CGRect {
+        let reach = layout.borderWidth + shadowReach * unit
+        let frame = layout.contentRect.insetBy(dx: -reach, dy: -reach)
+        return state.annotations.reduce(frame) { reach, a in
+            reach.union(a.bounds(unit: unit).offsetBy(dx: layout.docOffset.x, dy: layout.docOffset.y).insetBy(dx: -12 * unit, dy: -12 * unit))
+        }.integral
     }
 
     // MARK: Export
 
-    /// Flattens the document to pixels. `opaque` fills transparency with white (for JPEG).
+    /// Flattens the document to pixels, or nil when it could not be drawn whole. `opaque` fills transparency with white (for JPEG).
     static func flatten(state: EditState, source: ImageSource, opaque: Bool) -> CGImage? {
         let layout = state.exportLayout
         let scale = state.outputScale
@@ -67,7 +133,7 @@ enum EditorRenderer {
             ctx.setFillColor(CGColor(gray: 1, alpha: 1))
             ctx.fill(CGRect(origin: .zero, size: layout.canvasSize))
         }
-        render(state: state, layout: layout, source: source, unit: source.unit, ctx: ctx, baseScale: 1)
+        guard render(state: state, layout: layout, source: source, unit: source.unit, ctx: ctx, baseScale: 1) else { return nil }
         return ctx.makeImage()
     }
 
@@ -148,7 +214,7 @@ enum EditorRenderer {
         let opacity = CGFloat(a.style.opacity)
 
         switch (a.kind, a.shape) {
-        case (.pixelate, _), (.blur, _), (.spotlight, _):
+        case _ where a.kind.isInImage:
             return
         case (.highlighter, .stroke(let points)):
             guard !points.isEmpty else { return }

@@ -21,7 +21,7 @@ protocol EditorHost: AnyObject {
 }
 
 /// All editor state for one open capture: the document, undo history, tool and style, and output.
-/// The canvas view draws it; the SwiftUI toolbar and inspector bind to it.
+/// The canvas view draws it; the SwiftUI tools, options and look card bind to it.
 @MainActor
 final class EditorController: ObservableObject {
     let item: CaptureItem
@@ -187,7 +187,7 @@ final class EditorController: ObservableObject {
         choose(choice)
     }
 
-    /// Gives the keyboard back to the canvas after a toolbar or inspector control, so Delete, Esc, Return,
+    /// Gives the keyboard back to the canvas after a control, so Delete, Esc, Return,
     /// arrows and tool letters keep working. A text field being typed in keeps it.
     func focusCanvas() {
         guard let canvas, let window = canvas.window, !(window.firstResponder is NSText),
@@ -199,7 +199,7 @@ final class EditorController: ObservableObject {
 
     var selectedAnnotations: [Annotation] { state.annotations.filter { selection.contains($0.id) } }
 
-    /// The tool whose style the inspector shows: the selected annotation's kind, or the active drawing tool.
+    /// The tool whose style the options bar shows: the selected annotation's kind, or the active drawing tool.
     var contextKind: ToolKind? {
         let kinds = Set(selectedAnnotations.map(\.kind))
         if kinds.count == 1 { return kinds.first }
@@ -427,11 +427,11 @@ final class EditorController: ObservableObject {
         commit(since: before)
     }
 
-    /// The custom background color well: one undo step per color panel drag, like `setColor`.
-    func setBackgroundColor(_ color: RGBA) {
+    /// The color wells of the look: one undo step per color panel drag in the well called `name`, like `setColor`.
+    func setLookColor(_ name: String, _ change: (inout BackgroundSettings) -> Void) {
         let before = checkpoint()
-        applyBackground { $0.fill = .solid(color) }
-        commit(since: before, coalesce: "background color")
+        applyBackground(change)
+        commit(since: before, coalesce: "\(name) color")
     }
 
     func savePreset(named name: String) {

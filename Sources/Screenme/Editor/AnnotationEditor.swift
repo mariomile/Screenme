@@ -37,13 +37,9 @@ enum AnnotationEditor {
         return EditorController(item: item, source: source, saved: saved?.state)
     }
 
-    /// The traffic lights, the toolbar's margins and the gaps between its items: measured at 136 points.
-    private static let toolbarChrome: CGFloat = 150
-
-    /// The narrowest window that shows every toolbar item.
-    static func minimumWidth(for items: [NSToolbarItem]) -> CGFloat {
-        ceil(items.compactMap { $0.view?.fittingSize.width }.reduce(0, +)) + toolbarChrome
-    }
+    /// Room for the title and every action in the window's toolbar: AppKit hides the ones that do not fit.
+    /// Wide enough for the tools beside the look card too.
+    static let minimumSize = CGSize(width: 1040, height: 640)
 
     static func toolbarItem<V: View>(_ identifier: NSToolbarItem.Identifier, _ view: V) -> NSToolbarItem {
         let host = NSHostingView(rootView: view)
@@ -68,9 +64,7 @@ private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSTool
     private var changes: AnyCancellable?
     private let onClose: () -> Void
 
-    private static let leading = NSToolbarItem.Identifier("screenme.editor.leading")
-    private static let tools = NSToolbarItem.Identifier("screenme.editor.tools")
-    private static let trailing = NSToolbarItem.Identifier("screenme.editor.trailing")
+    private static let actions = NSToolbarItem.Identifier("screenme.editor.actions")
 
     init(controller: EditorController, onClose: @escaping () -> Void) {
         self.controller = controller
@@ -78,8 +72,10 @@ private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSTool
 
         let visible = WindowPresenter.activeScreen?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
         let imageSize = CGSize(width: controller.source.size.width / controller.unit, height: controller.source.size.height / controller.unit)
-        let size = CGSize(width: min(max(imageSize.width + 140, 1020), visible.width * 0.92),
-                          height: min(max(imageSize.height + 52 + 140, 640), visible.height * 0.9))
+        let minimum = AnnotationEditor.minimumSize
+        // Around the picture: a margin, the toolbar, and the tools under it.
+        let size = CGSize(width: max(minimum.width, min(imageSize.width + 120, visible.width * 0.92)),
+                          height: max(minimum.height, min(imageSize.height + 260, visible.height * 0.9)))
 
         window = WindowPresenter.shared.show(AnnotationEditor.windowID(for: controller.item),
                                              title: controller.item.url.lastPathComponent,
@@ -90,7 +86,7 @@ private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSTool
         }
         super.init()
 
-        window.titleVisibility = .hidden
+        if controller.reopened { window.subtitle = "Saved marks can still be edited" }
         window.delegate = self
         controller.host = self
 
@@ -101,10 +97,8 @@ private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSTool
         window.toolbar = toolbar
         window.toolbarStyle = .unified
 
-        // Never narrower than the toolbar: AppKit would hide its right end, Copy and Done with it.
-        let minimum = CGSize(width: max(980, AnnotationEditor.minimumWidth(for: toolbar.items)), height: 600)
         window.contentMinSize = minimum
-        window.setContentSize(CGSize(width: max(size.width, minimum.width), height: max(size.height, minimum.height)))
+        window.setContentSize(size)
         WindowPresenter.center(window)
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -168,20 +162,15 @@ private final class EditorWindow: NSObject, EditorHost, NSWindowDelegate, NSTool
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.leading, .flexibleSpace, Self.tools, .flexibleSpace, Self.trailing]
+        [.flexibleSpace, Self.actions]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.leading, Self.tools, Self.trailing, .flexibleSpace, .space]
+        [Self.actions, .flexibleSpace]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch itemIdentifier {
-        case Self.leading: return AnnotationEditor.toolbarItem(itemIdentifier, ToolbarLeading(c: controller))
-        case Self.tools: return AnnotationEditor.toolbarItem(itemIdentifier, ToolPalette(c: controller))
-        case Self.trailing: return AnnotationEditor.toolbarItem(itemIdentifier, ToolbarTrailing(c: controller))
-        default: return nil
-        }
+        itemIdentifier == Self.actions ? AnnotationEditor.toolbarItem(itemIdentifier, EditorActions(c: controller)) : nil
     }
 }

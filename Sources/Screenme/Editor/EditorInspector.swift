@@ -1,40 +1,39 @@
 import AppKit
 import SwiftUI
 
-/// The bar under the canvas: style controls for the selection or the active tool, crop controls, and
-/// actions on the selection.
-struct InspectorBar: View {
+/// Over the tools: style controls for the selection or the active tool, crop controls, and actions on the selection.
+struct OptionsBar: View {
     @ObservedObject var c: EditorController
 
     var body: some View {
-        HStack(spacing: 0) {
-            Group {
-                if let session = c.mode.crop {
-                    CropControls(c: c, session: session)
-                } else if let kind = c.contextKind, let style = c.contextStyle {
-                    ScrollView(.horizontal, showsIndicators: false) {
+        if let session = c.mode.crop {
+            CropControls(c: c, session: session)
+                .padding(.horizontal, Space.xl)
+        } else {
+            HStack(spacing: Space.l) {
+                if let kind = c.contextKind, let style = c.contextStyle {
+                    // As wide as its controls when they fit, scrolling when they do not.
+                    ViewThatFits(in: .horizontal) {
                         StyleControls(c: c, kind: kind, style: style)
-                            .padding(.vertical, 8)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            StyleControls(c: c, kind: kind, style: style)
+                                .padding(.trailing, Space.xl)
+                        }
+                        // Fades out where there is more to scroll to.
+                        .mask(HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Space.xl) })
                     }
-                } else if c.selection.count > 1 {
-                    Text("\(c.selection.count) items selected")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
                 } else {
-                    Text("Pick a tool, or click an annotation to edit its style.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    Text(c.selection.isEmpty ? "Pick a tool, or click a mark to edit it." : "\(c.selection.count) items selected")
+                        .font(.dsCallout)
+                        .foregroundStyle(Palette.secondaryLabel)
                 }
+                if c.selection.count == 1, let annotation = c.selectedAnnotations.first {
+                    NoteField(c: c, annotation: annotation)
+                }
+                if !c.selection.isEmpty { SelectionActions(c: c) }
             }
-            Spacer(minLength: 12)
-            if c.mode.crop == nil, c.selection.count == 1, let annotation = c.selectedAnnotations.first {
-                NoteField(c: c, annotation: annotation)
-            }
-            if !c.selection.isEmpty && c.mode.crop == nil { SelectionActions(c: c) }
+            .padding(.horizontal, Space.xl)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 52)
-        .background(.bar)
     }
 }
 
@@ -46,10 +45,10 @@ private struct NoteField: View {
     var body: some View {
         TextField("Note for AI", text: Binding(get: { annotation.note }, set: setNote))
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12))
-            .frame(width: 200)
+            .font(.dsCallout)
+            .frame(width: 150)
             .onSubmit { c.focusCanvas() }
-            .help(title: "Note for AI", "What you want changed here. Copy for AI lists every note with what it points at; the note is not drawn on the image.")
+            .help(title: "Note for AI", "What you want changed here. Copy for AI lists every note with what it points at; the note is shown here and is not drawn on the image.")
     }
 
     /// Typing in one note is one undo step.
@@ -83,10 +82,10 @@ private struct CropControls: View {
     let session: CropSession
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.l) {
             Text("Aspect")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .font(.dsCallout)
+                .foregroundStyle(Palette.secondaryLabel)
             Picker("Aspect", selection: Binding(get: { session.aspect }, set: { c.setCropAspect($0) })) {
                 ForEach(CropAspect.allCases) { Text($0.title).tag($0) }
             }
@@ -94,7 +93,6 @@ private struct CropControls: View {
             .labelsHidden()
             .frame(width: 230)
             Button("Reset") { c.resetCropSelection() }
-            Spacer()
             Button("Cancel") { c.cancelCrop() }
                 .keyboardShortcut(.cancelAction)
             Button("Apply Crop") { c.applyCrop() }
@@ -114,11 +112,11 @@ private struct StyleControls: View {
 
     private func slider(_ keyPath: WritableKeyPath<ToolStyle, Double>, in range: ClosedRange<Double>) -> some View {
         EditSlider(c: c, value: style[keyPath: keyPath], range: range) { value in c.applyStyle { $0[keyPath: keyPath] = value } }
-            .frame(width: 120)
+            .frame(width: 84)
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+        Text(text).font(.dsCaption).foregroundStyle(Palette.secondaryLabel).fixedSize()
     }
 
     private var traits: ToolKind.Traits { kind.traits }

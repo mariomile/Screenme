@@ -24,7 +24,7 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
         var oval = false
         var hasColor = true
         var hasShadow = false
-        /// Kind-specific inspector controls, in order.
+        /// Kind-specific controls in the options bar, in order.
         var options: [StyleOption] = []
     }
 
@@ -83,12 +83,15 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Changes the image's own pixels instead of drawing over them.
+    var isInImage: Bool { self == .pixelate || self == .blur || self == .spotlight }
+
     private static func segment(_ p: CGPoint) -> Annotation.Shape { .segment(p0: p, p1: p, bend: 0.3) }
     private static func box(_ p: CGPoint) -> Annotation.Shape { .box(CGRect(origin: p, size: .zero)) }
     private static func stroke(_ p: CGPoint) -> Annotation.Shape { .stroke([p]) }
 }
 
-/// A kind-specific control in the inspector.
+/// A kind-specific control in the options bar.
 enum StyleOption: Hashable {
     case curved, outline, dashed, fill, rounded, fontSize, weight, backdrop, spotShape
     /// The annotation's opacity, within this range.
@@ -216,7 +219,7 @@ enum FontWeightChoice: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Everything the inspector can change about an annotation. One per kind is remembered.
+/// Everything the options bar can change about an annotation. One per kind is remembered.
 struct ToolStyle: Codable, Equatable {
     var color: RGBA
     /// 0, 1, 2 for S, M, L.

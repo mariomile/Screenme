@@ -153,9 +153,16 @@ struct BackgroundSettings: Codable, Equatable {
     var shadow = 0.5
     var aspect = AspectPreset.auto
     var alignment = Alignment9.center
+    /// Percent of the image's shorter side, around the image. 0 for none.
+    var border = 0.0
+    var borderColor = RGBA.white
+    var perspective = Perspective()
+    var blur = ProgressiveBlur()
 }
 
 extension BackgroundSettings {
+    static let borders = 0.0...6.0
+
     /// Fields added later decode with their defaults, so an older edit sidecar still opens.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -167,6 +174,10 @@ extension BackgroundSettings {
         try c.decodeIfPresent(.shadow, into: &shadow)
         try c.decodeIfPresent(.aspect, into: &aspect)
         try c.decodeIfPresent(.alignment, into: &alignment)
+        try c.decodeIfPresent(.border, into: &border)
+        try c.decodeIfPresent(.borderColor, into: &borderColor)
+        try c.decodeIfPresent(.perspective, into: &perspective)
+        try c.decodeIfPresent(.blur, into: &blur)
     }
 }
 
@@ -278,19 +289,31 @@ struct Layout: Equatable {
     var cropRect: CGRect
     /// The wrap around the image. Nil when the image fills the canvas: no background, or the crop preview.
     var background: BackgroundSettings?
+    /// Where a turned picture lands. Nil for a flat one.
+    var projection: Projection?
 
-    /// Translation from image pixels to canvas pixels.
+    /// The border around the image, in image pixels.
+    var borderWidth: CGFloat { background.map { $0.border / 100 * min(cropRect.width, cropRect.height) } ?? 0 }
+
+    /// Translation from image pixels to canvas pixels, before any perspective.
     var docOffset: CGPoint { CGPoint(x: contentRect.minX - cropRect.minX, y: contentRect.minY - cropRect.minY) }
 
-    func canvasToDoc(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - docOffset.x, y: p.y - docOffset.y) }
-    func docToCanvas(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + docOffset.x, y: p.y + docOffset.y) }
+    func canvasToDoc(_ p: CGPoint) -> CGPoint {
+        let flat = projection?.unproject(p) ?? p
+        return CGPoint(x: flat.x - docOffset.x, y: flat.y - docOffset.y)
+    }
+
+    func docToCanvas(_ p: CGPoint) -> CGPoint {
+        let flat = CGPoint(x: p.x + docOffset.x, y: p.y + docOffset.y)
+        return projection?.project(flat) ?? flat
+    }
 
     static func make(crop: CGRect, background bg: BackgroundSettings?) -> Layout {
         let cw = crop.width, ch = crop.height
         guard let bg, bg.enabled else {
             return Layout(canvasSize: crop.size, contentRect: CGRect(origin: .zero, size: crop.size), cropRect: crop)
         }
-        let pad = (bg.padding / 100) * min(cw, ch)
+        let pad = ((bg.padding + bg.border) / 100) * min(cw, ch)
         var w = cw + 2 * pad
         var h = ch + 2 * pad
         if let ratio = bg.aspect.ratio {
@@ -299,8 +322,8 @@ struct Layout: Equatable {
         w = w.rounded(.up); h = h.rounded(.up)
         let x = pad + (w - 2 * pad - cw) * bg.alignment.fx
         let y = pad + (h - 2 * pad - ch) * bg.alignment.fy
-        return Layout(canvasSize: CGSize(width: w, height: h),
-                      contentRect: CGRect(x: x.rounded(), y: y.rounded(), width: cw, height: ch),
-                      cropRect: crop, background: bg)
+        let content = CGRect(x: x.rounded(), y: y.rounded(), width: cw, height: ch)
+        return Layout(canvasSize: CGSize(width: w, height: h), contentRect: content, cropRect: crop, background: bg,
+                      projection: bg.perspective.isActive ? Projection(bg.perspective, of: content) : nil)
     }
 }

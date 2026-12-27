@@ -9,70 +9,92 @@ extension RGBA {
 
 // MARK: - Root
 
+/// The picture on a plain ground, with the tools floating under it and its look in a card at the side.
 struct EditorRootView: View {
     @ObservedObject var c: EditorController
 
+    private var showsLook: Bool { c.state.background.enabled }
+    private var margins: NSEdgeInsets {
+        NSEdgeInsets(top: 0, left: 0, bottom: DrawingDock<EmptyView>.height + Space.xl, right: showsLook ? LookCard.width + Space.xl : 0)
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                CanvasHost(controller: c)
-                    .overlay(alignment: .bottomTrailing) { ZoomControls(c: c).padding(12) }
-                Divider()
-                InspectorBar(c: c)
+        CanvasHost(controller: c, margins: margins)
+            .overlay(alignment: .bottom) {
+                DrawingDock(c: c) { ZoomControls(c: c) }
+                    .padding(.horizontal, Space.xl)
+                    .padding(.bottom, Space.xl)
+                    .padding(.trailing, showsLook ? LookCard.width + Space.xl : 0)
             }
-            if c.state.background.enabled {
-                Divider()
-                BackgroundPanel(c: c)
-                    .frame(width: 300)
-                    .transition(.move(edge: .trailing))
+            .overlay(alignment: .topTrailing) {
+                if showsLook {
+                    LookCard(c: c)
+                        .padding(Space.xl)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
-        }
-        .animation(.easeOut(duration: 0.2), value: c.state.background.enabled)
-        .frame(minWidth: 980, minHeight: 600)
-        .sheet(item: $c.sheet) { sheet in
-            switch sheet {
-            case .resizeImage: ResizeImageSheet(c: c)
-            case .resizeCanvas: ResizeCanvasSheet(c: c)
+            .motion(.panel, value: showsLook)
+            .frame(minWidth: AnnotationEditor.minimumSize.width, minHeight: AnnotationEditor.minimumSize.height)
+            .sheet(item: $c.sheet) { sheet in
+                switch sheet {
+                case .resizeImage: ResizeImageSheet(c: c)
+                case .resizeCanvas: ResizeCanvasSheet(c: c)
+                }
             }
-        }
     }
 }
 
 struct CanvasHost: NSViewRepresentable {
     let controller: EditorController
+    let margins: NSEdgeInsets
 
     func makeNSView(context: Context) -> CanvasView { CanvasView(controller: controller) }
-    func updateNSView(_ nsView: CanvasView, context: Context) {}
+    func updateNSView(_ nsView: CanvasView, context: Context) { nsView.setMargins(margins) }
 }
 
-// MARK: - Toolbar groups
+// MARK: - Drawing dock
 
-struct ToolbarLeading: View {
+/// The controls under the picture, in the editor window and over an area capture: the options of the tool in use,
+/// and the row of tools with undo and, at its end, what the place adds.
+struct DrawingDock<Extra: View>: View {
     @ObservedObject var c: EditorController
+    @ViewBuilder let extra: Extra
+
+    static var rowHeight: CGFloat { 46 }
+    static var height: CGFloat { rowHeight * 2 + Space.m }
 
     var body: some View {
-        HStack(spacing: 2) {
-            UndoRedoButtons(c: c)
-            if c.reopened {
-                Text("Editing saved annotations")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 6)
-                    .help("The annotations you saved on this capture are editable again. Done saves over them.")
+        VStack(spacing: Space.m) {
+            OptionsBar(c: c)
+                .frame(height: Self.rowHeight)
+                .glassHUD(radius: Self.rowHeight / 2)
+            HStack(spacing: Space.s) {
+                ToolPalette(c: c)
+                separator
+                UndoRedoButtons(c: c)
+                separator
+                extra
             }
+            .padding(.horizontal, Space.s)
+            .frame(height: Self.rowHeight)
+            .fixedSize(horizontal: true, vertical: false)
+            .glassHUD(radius: Self.rowHeight / 2)
         }
-        .padding(.horizontal, 2)
     }
+
+    private var separator: some View { Divider().frame(height: 18) }
 }
 
 struct UndoRedoButtons: View {
     @ObservedObject var c: EditorController
 
     var body: some View {
-        SymbolButton("Undo (⌘Z)", symbol: "arrow.uturn.backward", help: "Takes back your last change.") { c.undo() }
-            .disabled(!c.canUndo)
-        SymbolButton("Redo (⇧⌘Z)", symbol: "arrow.uturn.forward", help: "Brings back what you undid.") { c.redo() }
-            .disabled(!c.canRedo)
+        HStack(spacing: 0) {
+            SymbolButton("Undo (⌘Z)", symbol: "arrow.uturn.backward", help: "Takes back your last change.", style: .bar()) { c.undo() }
+                .disabled(!c.canUndo)
+            SymbolButton("Redo (⇧⌘Z)", symbol: "arrow.uturn.forward", help: "Brings back what you undid.", style: .bar()) { c.redo() }
+                .disabled(!c.canRedo)
+        }
     }
 }
 
@@ -80,96 +102,85 @@ struct ToolPalette: View {
     @ObservedObject var c: EditorController
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s) {
             ForEach(Array(ToolChoice.visibleGroups.enumerated()), id: \.offset) { index, group in
                 if index > 0 { Divider().frame(height: 18) }
-                HStack(spacing: 1) {
+                HStack(spacing: 0) {
                     ForEach(group) { tool in
                         SymbolButton("\(tool.title) (\(tool.key.uppercased()))", symbol: tool.symbol, help: tool.help,
-                                     style: .toolbar(width: 30, selected: c.mode.choice == tool)) { c.pick(tool) }
+                                     style: .bar(active: c.mode.choice == tool)) { c.pick(tool) }
                     }
                 }
             }
         }
-        .padding(.horizontal, 2)
     }
 }
 
-struct ToolbarTrailing: View {
+// MARK: - Window toolbar
+
+/// What happens to the finished picture. Copy for AI is the main action.
+struct EditorActions: View {
     @ObservedObject var c: EditorController
 
     var body: some View {
-        HStack(spacing: 8) {
-            SymbolButton("Redact Sensitive Info", symbol: "eye.slash",
-                         help: "Pixelates emails, phone numbers, cards, IBANs, keys, IPs and faces.") { c.redactSensitiveInfo() }
-                .disabled(c.isRedacting)
-
-            Button {
-                c.toggleBackground()
-            } label: {
-                Label("Background", systemImage: "photo.artframe")
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .foregroundStyle(c.state.background.enabled ? Color.accentColor : Color.primary.opacity(0.85))
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(c.state.background.enabled ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help(title: "Background", "Wraps the screenshot in padding, a gradient or wallpaper, rounded corners and a shadow, ready to post.")
-
-            Menu {
-                Button("Save As…") { c.saveAs() }
-                Divider()
-                Button("Redact Sensitive Info") { c.redactSensitiveInfo() }
+        GlassEffectContainer(spacing: GlassMetrics.containerSpacing) {
+            HStack(spacing: GlassMetrics.gap) {
+                GlassCapsuleButton(title: "Redact", systemImage: "eye.slash") { c.redactSensitiveInfo() }
                     .disabled(c.isRedacting)
-                Divider()
-                Button("Resize Image…") { c.sheet = .resizeImage }
-                Button("Resize Canvas…") { c.sheet = .resizeCanvas }
-                Button("Reset Crop") { c.resetCrop() }
-                    .disabled(c.state.cropRect == c.source.bounds)
-                Divider()
-                Button("Zoom In") { c.zoomIn() }
-                Button("Zoom Out") { c.zoomOut() }
-                Button("Fit to Window") { c.zoomFit() }
-                Button("Actual Size") { c.zoomActual() }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 14, weight: .medium))
+                    .help(title: "Redact Sensitive Info", "Pixelates emails, phone numbers, cards, IBANs, keys, IPs and faces.")
+                // The same title on and off: the toolbar measures its buttons once.
+                GlassCapsuleButton(title: "Look", systemImage: "photo.artframe") { c.toggleBackground() }
+                    .accessibilityValue(c.state.background.enabled ? "On" : "Off")
+                    .help(title: "Look", "Puts the screenshot on a background, with rounded corners, a shadow, a border, perspective and blur, ready to post. Click again to take it all off.")
+                more
+                DragThumb(controller: c)
+                    .frame(width: 44, height: 30)
+                GlassIconButton(systemImage: "square.and.arrow.up",
+                                help: Tooltip.text("Share", "Sends the edited image with AirDrop, Messages, Mail and more. Hides sensitive info first if Settings > Screenshots says so.")) {
+                    c.share()
+                }
+                GlassIconButton(systemImage: "doc.on.doc",
+                                help: Tooltip.text("Copy (⌘C)", Prefs[Pref.editorCloseAfterCopy]
+                                    ? "Puts the edited image on the clipboard, saves it and closes the editor."
+                                    : "Puts the edited image on the clipboard without closing the editor.")) { c.copyImage() }
+                GlassCapsuleButton(title: "Done") { c.save() }
+                    .help(title: "Done (⌘S or Return)", "Saves your edits into the capture and closes the editor.")
+                GlassCapsuleButton(title: "Copy for AI", systemImage: "sparkles", isProminent: true) { c.copyForAI() }
+                    .help(title: "Copy for AI (⇧⌘C)", "Copies the edited image with its context for Claude, ChatGPT or Cursor: the app and page it came from, your notes on annotations and the text in it. Hides sensitive info first if Settings > Screenshots says so.")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(title: "More", "Save As, resize the image or canvas, reset the crop, zoom.")
-
-            DragThumb(controller: c)
-                .frame(width: 44, height: 30)
-
-            SymbolButton("Copy (⌘C)", symbol: "doc.on.doc",
-                         help: Prefs[Pref.editorCloseAfterCopy] ? "Puts the edited image on the clipboard, saves it and closes the editor."
-                                                                : "Puts the edited image on the clipboard without closing the editor.") { c.copyImage() }
-            SymbolButton("Copy for AI (⇧⌘C)", symbol: "sparkles",
-                         help: "Copies the edited image with its context for Claude, ChatGPT or Cursor: the app and page it came from, your notes on annotations and the text in it. Hides sensitive info first if Settings > Screenshots says so.") { c.copyForAI() }
-            SymbolButton("Share", symbol: "square.and.arrow.up",
-                         help: "Sends the edited image with AirDrop, Messages, Mail and more. Hides sensitive info first if Settings > Screenshots says so.") {
-                if let url = c.shareFile() { Share.show(url) }
-            }
-
-            Button("Done") { c.save() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .help(title: "Done (⌘S or Return)", "Saves your edits into the capture and closes the editor.")
         }
-        .padding(.horizontal, 2)
+        .padding(.horizontal, Space.xxs)
+    }
+
+    private var more: some View {
+        Menu {
+            Button("Save As…") { c.saveAs() }
+            Divider()
+            Button("Resize Image…") { c.sheet = .resizeImage }
+            Button("Resize Canvas…") { c.sheet = .resizeCanvas }
+            Button("Reset Crop") { c.resetCrop() }
+                .disabled(c.state.cropRect == c.source.bounds)
+            Divider()
+            Button("Actual Size") { c.zoomActual() }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: GlassMetrics.symbolSize, weight: .semibold))
+                .foregroundStyle(Palette.label)
+                .frame(width: GlassMetrics.buttonSize, height: GlassMetrics.buttonSize)
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .glassEffect(.regular.interactive(), in: .circle)
+        .help(title: "More", "Save As, resize the image or canvas, reset the crop, actual size.")
     }
 }
 
 /// A slider whose whole drag is one undo step. `apply` changes the document without committing; the controller
 /// publishes at commit, so while the slider drags it publishes itself, at most 30 times a second, for the values
-/// the inspector shows.
+/// the options bar shows.
 struct EditSlider: View {
     @ObservedObject var c: EditorController
     let value: Double
@@ -219,22 +230,18 @@ struct ZoomControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SymbolButton("Zoom out (⌘-)", symbol: "minus", help: "Shows more of the image. Edits are unaffected.") { c.zoomOut() }
+            SymbolButton("Zoom out (⌘-)", symbol: "minus", help: "Shows more of the image. Edits are unaffected.", style: .bar()) { c.zoomOut() }
             Button { c.zoomFit() } label: {
                 Text("\(c.zoomPercent)%")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .frame(width: 46)
+                    .font(.dsNumeric)
+                    .foregroundStyle(Palette.label)
+                    .frame(width: 42)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(title: "Fit to window (⌘0)", "Shows the whole image. Click to reset the zoom.")
-            SymbolButton("Zoom in (⌘+)", symbol: "plus", help: "For precise placement. Edits are unaffected.") { c.zoomIn() }
+            SymbolButton("Zoom in (⌘+)", symbol: "plus", help: "For precise placement. Edits are unaffected.", style: .bar()) { c.zoomIn() }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }
 

@@ -152,7 +152,7 @@ final class EditSidecarTests: PrefsSandboxTestCase {
     func testAFileWithoutFieldsAddedLaterStillLoadsWithTheirDefaults() throws {
         let state = Self.richState()
         let data = try JSONEncoder().encode(EditDocument(state: state))
-        let optional: Set<String> = ["id", "note", "outputScale", "canvasFill", "background", "spotlightDim",
+        let optional: Set<String> = ["border", "borderColor", "perspective", "blur", "id", "note", "outputScale", "canvasFill", "background", "spotlightDim",
                                      "sizeIndex", "filled", "curved", "fontSize", "weight", "backdrop", "intensity", "ellipseSpot"]
 
         let decoded = try JSONDecoder().decode(EditDocument.self, from: try dropping(optional, from: data))
@@ -166,6 +166,15 @@ final class EditSidecarTests: PrefsSandboxTestCase {
         XCTAssertEqual(decoded.state.outputScale, defaults.outputScale)
         XCTAssertEqual(decoded.state.background, defaults.background)
         XCTAssertEqual(decoded.state.spotlightDim, defaults.spotlightDim)
+    }
+
+    /// A background saved before borders, perspective and blur existed keeps its own settings and gains none of them.
+    func testABackgroundFromBeforeTheLookEffectsStaysAsItWas() throws {
+        let state = Self.richState()
+        let data = try JSONEncoder().encode(EditDocument(state: state))
+        let decoded = try JSONDecoder().decode(EditDocument.self, from: try dropping(["border", "borderColor", "perspective", "blur"], from: data))
+        XCTAssertEqual(decoded.state, state)
+        XCTAssertNil(decoded.state.exportLayout.projection)
     }
 
     func testAFileFromBeforeTheVersionReadsAsVersionZero() throws {

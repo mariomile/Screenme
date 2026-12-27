@@ -146,6 +146,20 @@ Measured on 2026-12-27, both builds in turn with the same steps on an empty Libr
 
 Within the 10% allowed. With 434 captures already read the numbers are the same. Reading them the first time took about five and a half minutes in the background, with a peak of 611 MB.
 
+### After stage 3
+
+Measured on 2026-12-27, both builds in turn on copies of the same data, load 3 to 4. Medians of four restarts, with the lowest and highest:
+
+| | Before (`972f913`) | Stage 3 |
+|---|---|---|
+| Launch, until it answers a command | 343 ms (335 to 381) | 379 ms (361 to 925) |
+| Memory after 30 s idle | 58 MB (39 to 63) | 53 MB (52 to 64) |
+| First capture | 145 ms (137 to 160) | 158 ms (144 to 178) |
+| Next captures | 94 ms (80 to 125) | 102 ms (87 to 125) |
+| Memory 30 s after four captures | 61 MB (42 to 66) | 55 MB (53 to 66) |
+
+Captures are within the 10% allowed. Launch is 36 ms slower, right at the limit and less than one restart differs from the next.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.

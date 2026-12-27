@@ -56,7 +56,6 @@ final class AreaMarkup: NSObject, EditorHost {
 
         let bar = NSHostingView(rootView: AreaToolbar(c: controller, edit: { [weak self] in self?.openEditor() },
                                                       close: { [weak self] in self?.close() }))
-        bar.appearance = NSAppearance(named: .darkAqua)
         bar.frame = Placement.barFrame(size: bar.fittingSize, near: area, on: screen)
             .offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         content.addSubview(bar)
@@ -154,43 +153,29 @@ private final class DimmedView: NSView {
     }
 }
 
-/// The bar under the picture: the editor's tools, then the ways out, over the controls of the tool in use.
+/// The editor's own dock, with the ways out at the end of the tools.
 private struct AreaToolbar: View {
     @ObservedObject var c: EditorController
     let edit: () -> Void
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            ToolPalette(c: c)
-            Spacer(minLength: 6)
-            UndoRedoButtons(c: c)
-            Divider().frame(height: 18)
-            SymbolButton("Open in Editor", symbol: "macwindow",
-                         help: "Moves what you drew to the editor window, for backgrounds, resizing and sharing.", action: edit)
-            SymbolButton("Close (Esc)", symbol: "xmark", help: "Closes without copying. The capture and what you drew stay in the Library.",
-                         action: close)
-            SymbolButton("Copy (⌘C)", symbol: "doc.on.doc", help: "Copies the picture with what you drew and closes.") { c.save() }
+        DrawingDock(c: c) {
+            HStack(spacing: 0) {
+                SymbolButton("Open in Editor", symbol: "macwindow",
+                             help: "Moves what you drew to the editor window, for its look, resizing and sharing.", style: .bar(), action: edit)
+                SymbolButton("Close (Esc)", symbol: "xmark", help: "Closes without copying. The capture and what you drew stay in the Library.",
+                             style: .bar(), action: close)
+                SymbolButton("Copy (⌘C)", symbol: "doc.on.doc", help: "Copies the picture with what you drew and closes.", style: .bar()) { c.save() }
+            }
             Button("Done") { c.save() }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
                 .help(title: "Done (Return)", "Copies the picture with what you drew and closes.")
         }
-        .padding(.horizontal, 12)
-        // Wide enough for the style controls when most tools are switched off.
-        .frame(minWidth: 820, minHeight: 44)
-        .fixedSize()
-        .padding(.bottom, 53)
-        // An overlay takes the width of the tools: the bar is measured once, so the style controls, which change
-        // with every tool and selection, scroll instead of widening it past its clickable frame.
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                InspectorBar(c: c)
-            }
-        }
-        // Opaque: a see-through bar takes the color of what is behind it, and light icons vanish on a light page.
-        .background(Color(nsColor: .windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.15)))
+        // Fixed: the bar is measured once, so options wider than this scroll instead of widening it past its clickable frame.
+        .frame(width: 860)
+        // Room for the shadow and the edge of the glass.
+        .padding(Space.s)
     }
 }

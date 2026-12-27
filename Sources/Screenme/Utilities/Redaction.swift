@@ -52,6 +52,19 @@ enum Redaction {
         return (redacted, boxes.count)
     }
 
+    /// `state` with what is sensitive in the image covered, wherever a mark does not cover it yet, and how many items
+    /// that was. Throws when the image could not be checked.
+    static func hidingSensitive(in state: EditState, source: ImageSource) async throws -> (EditState, Int) {
+        guard let boxes = try? await TextRecognizer.sensitiveBoxes(in: source.image) else { throw Failure.unchecked }
+        let covered = state.annotations.filter { $0.kind == .pixelate || $0.kind == .blur }.compactMap { mark -> CGRect? in
+            if case .box(let rect) = mark.shape { rect } else { nil }
+        }
+        let open = boxes.filter { box in box.intersects(state.cropRect) && !covered.contains { $0.contains(box) } }
+        var state = state
+        state.annotations += annotations(covering: open, style: ToolKind.pixelate.traits.style, unit: source.unit, bounds: source.bounds)
+        return (state, open.count)
+    }
+
     /// A temporary copy named like `original`, in its format, holding `image` (`TemporaryCopies`): sharing the same
     /// capture again overwrites it. An original that is itself such a copy, in its capture's own folder, is overwritten
     /// in place: two captures may have the same name, and the unredacted copy must not stay behind.

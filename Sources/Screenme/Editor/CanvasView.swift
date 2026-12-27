@@ -94,9 +94,18 @@ final class CanvasView: NSView {
     /// Hit tolerance: 6 view points, in document pixels.
     private var tolerance: CGFloat { 6 / viewport.zoom }
 
+    /// What the controls floating over the canvas cover (`Viewport.margins`).
+    func setMargins(_ margins: NSEdgeInsets) {
+        guard !NSEdgeInsetsEqual(margins, viewport.margins) else { return }
+        viewport.margins = margins
+        refitOrClamp(force: false)
+    }
+
     /// The document or the mode changed. `refit` fits the canvas again (entering or leaving crop).
     func documentChanged(refit: Bool = false) {
-        let layout = controller.layout
+        var layout = controller.layout
+        // A text view cannot be turned: the picture lies flat while a label is typed.
+        if textEditor != nil { layout.projection = nil }
         let resized = layout.canvasSize != viewport.layout.canvasSize
         viewport.layout = layout
         if refit || resized { refitOrClamp(force: refit) }
@@ -164,7 +173,7 @@ final class CanvasView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if viewport.pinned == nil {
-            (dark ? NSColor(white: 0.125, alpha: 1) : NSColor(white: 0.87, alpha: 1)).setFill()
+            NSColor(Palette.workspace).setFill()
             bounds.fill()
         }
 
@@ -188,6 +197,7 @@ final class CanvasView: NSView {
         if let session = controller.mode.crop {
             CropInteraction.drawOverlay(ctx, session: session, viewport: viewport, viewBounds: bounds)
         } else {
+            NoteBubble.draw(controller.state.annotations, viewport: viewport, dark: dark)
             AnnotationInteraction.drawSelection(ctx, controller: controller, viewport: viewport)
         }
         if case .edit(let drag) = gesture { drag.drawMarquee(ctx, viewport: viewport) }
@@ -212,8 +222,11 @@ final class CanvasView: NSView {
     // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
+        // Ending the text turns the picture back into perspective: what is under the pointer is no longer what was clicked.
+        let turnsBack = textEditor != nil && controller.layout.projection != nil
         finishTextEditing()
         window?.makeFirstResponder(self)
+        if turnsBack { return }
         let vp = convert(event.locationInWindow, from: nil)
         if spaceDown {
             gesture = .pan(startPan: viewport.pan, start: vp)
@@ -328,8 +341,15 @@ final class CanvasView: NSView {
         updateCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
+    /// Whether a control floating over the canvas is under the pointer: it has its own cursor.
+    private func isCovered(at vp: CGPoint) -> Bool {
+        guard let content = window?.contentView, let parent = content.superview,
+              let hit = content.hitTest(parent.convert(convert(vp, to: nil), from: nil)) else { return false }
+        return !hit.isDescendant(of: self)
+    }
+
     private func updateCursor(at vp: CGPoint) {
-        guard bounds.contains(vp) else { return }
+        guard bounds.contains(vp), !isCovered(at: vp) else { return }
         if case .pan = gesture { NSCursor.closedHand.set(); return }
         if spaceDown { NSCursor.openHand.set(); return }
         let dp = toDoc(vp)
@@ -401,6 +421,7 @@ final class CanvasView: NSView {
             self?.finishTextEditing()
         }
         textEditor = editor
+        documentChanged()
         editor.attach(to: self, viewport: viewport)
         needsDisplay = true
     }
@@ -409,6 +430,7 @@ final class CanvasView: NSView {
         guard let editor = textEditor else { return }
         textEditor = nil
         if editor.end() { window?.makeFirstResponder(self) }
+        documentChanged()
         needsDisplay = true
     }
 }

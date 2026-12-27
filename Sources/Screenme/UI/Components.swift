@@ -7,8 +7,8 @@ import SwiftUI
 /// The one style for Screenme's icon buttons and HUD controls, in the sizes the app uses.
 struct HUDButtonStyle: ButtonStyle {
     enum Variant {
-        /// Editor toolbar and inspector: a symbol on a rounded square that shows on hover, accent when selected.
-        case toolbar(width: CGFloat = 28, selected: Bool = false)
+        /// A symbol on a rounded square that shows on hover.
+        case toolbar(width: CGFloat = 28)
         /// All-in-One bar: a large tile, lit when focused by keys or the pointer, darker while pressed.
         case tile(focused: Bool)
         /// Quick Access: a small circle over the preview.
@@ -36,14 +36,14 @@ private struct HUDButtonBody: View {
 
     var body: some View {
         switch variant {
-        case .toolbar(let width, let selected):
+        case .toolbar(let width):
             configuration.label
                 .font(.system(size: 14, weight: .medium))
                 .frame(width: width, height: 26)
-                .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(enabled ? 0.85 : 0.28))
+                .foregroundStyle(Color.primary.opacity(enabled ? 0.85 : 0.28))
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(hovering && enabled ? 0.08 : 0))
+                        .fill(Color.primary.opacity(hovering && enabled ? 0.08 : 0))
                 )
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
