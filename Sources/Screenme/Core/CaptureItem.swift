@@ -24,23 +24,19 @@ struct CaptureItem: Identifiable, Hashable {
         self.source = source
     }
 
-    /// With the name it has in the Library now: a card, a pin or an editor may hold the capture from before it was named.
-    @MainActor var named: CaptureItem {
-        var item = self
-        if let known = CaptureHistory.shared.items.first(where: { $0.id == id }) { item.name = known.name }
-        return item
-    }
-
     /// The file name for a copy that leaves: the user's name for it, made safe for a file, or the file's own.
-    var fileName: String {
-        let safe = name?.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+    /// The name is the one it has in the Library now: a card, a pin or an editor may hold the capture from before.
+    @MainActor var fileName: String {
+        let known = CaptureHistory.shared.items.first { $0.id == id }
+        let safe = (known ?? self).name?.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
             .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
         guard let safe, !safe.isEmpty else { return url.lastPathComponent }
         return "\(safe).\(url.pathExtension)"
     }
 
     /// The file to hand to another app: a copy with the user's name when it has one, else the capture itself.
-    func outgoingFile() -> URL {
+    @MainActor func outgoingFile() -> URL {
+        let fileName = fileName
         guard fileName != url.lastPathComponent else { return url }
         // Its own folder: two captures dragged together may have the same name.
         let folder = TemporaryCopies.folder.appendingPathComponent(id.uuidString, isDirectory: true)

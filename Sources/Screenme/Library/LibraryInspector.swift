@@ -106,8 +106,8 @@ private struct CaptureDetails: View {
                 fact("App", source.app)
                 if let window = source.window { fact("Window", window) }
             }
-            if let size = entry.size { fact("Size", "\(Int(size.width)) × \(Int(size.height))") }
-            if let duration = entry.duration { fact("Length", Duration.format(duration)) }
+            if let size = entry.media?.size { fact("Size", "\(Int(size.width)) × \(Int(size.height))") }
+            if let duration = entry.media?.duration { fact("Length", Duration.format(duration)) }
             fact("Taken", entry.taken)
         }
     }
@@ -197,7 +197,7 @@ private struct SelectionDetails: View {
                 ForEach(ImageJoin.available(for: items), id: \.self) { join in
                     GlassCapsuleButton(title: join.title, systemImage: join.symbol) { join.perform(items) }.help(join.help)
                 }
-                ForEach(LibraryModel.actionsForMany, id: \.self) { action in
+                ForEach(CaptureAction.together, id: \.self) { action in
                     GlassCapsuleButton(title: action.title(for: .image), systemImage: action.symbol(for: .image)) { model.perform(action) }
                 }
             }
@@ -205,51 +205,5 @@ private struct SelectionDetails: View {
         }
         .padding(Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Several screenshots made into one, opened in the editor.
-enum ImageJoin: CaseIterable {
-    case beforeAfter, sideBySide, stacked
-
-    /// Only screenshots join, and Before & After takes exactly two.
-    static func available(for items: [CaptureItem]) -> [ImageJoin] {
-        guard items.count >= 2, items.allSatisfy({ $0.kind == .image }) else { return [] }
-        return allCases.filter { $0 != .beforeAfter || items.count == 2 }
-    }
-
-    var title: String {
-        switch self {
-        case .beforeAfter: BeforeAfter.title
-        case .sideBySide: "Combine Side by Side"
-        case .stacked: "Combine Stacked"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .beforeAfter: BeforeAfter.symbol
-        case .sideBySide: "rectangle.split.3x1"
-        case .stacked: "rectangle.split.1x2"
-        }
-    }
-
-    var help: String {
-        switch self {
-        case .beforeAfter: BeforeAfter.help
-        case .sideBySide: "Joins the selected screenshots into one image, side by side, and opens it in the editor."
-        case .stacked: "Joins the selected screenshots into one image, one above the other, and opens it in the editor."
-        }
-    }
-
-    @MainActor
-    func perform(_ items: [CaptureItem]) {
-        switch self {
-        case .beforeAfter:
-            let pair = items.sorted { $0.date < $1.date }
-            ImageCombiner.beforeAfterAndEdit(before: pair[0], after: pair[1])
-        case .sideBySide: ImageCombiner.combineAndEdit(items, layout: .sideBySide)
-        case .stacked: ImageCombiner.combineAndEdit(items, layout: .stacked)
-        }
     }
 }

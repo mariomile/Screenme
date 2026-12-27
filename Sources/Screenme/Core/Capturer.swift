@@ -67,7 +67,7 @@ enum Storage {
     }
 
     /// Copies a capture to the save folder under its `fileName`, never overwriting an existing file.
-    @discardableResult
+    @MainActor @discardableResult
     static func save(_ item: CaptureItem) throws -> URL {
         let folder = saveDirectory
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -80,7 +80,7 @@ enum Storage {
 
     /// The copy of `item` that `save` already put in the save folder, if its bytes still match the capture.
     /// Looks where `save` would have written it, up to the first free name.
-    static func savedCopy(of item: CaptureItem) -> URL? {
+    @MainActor static func savedCopy(of item: CaptureItem) -> URL? {
         let folder = saveDirectory
         for name in saveNames(for: item.fileName) {
             let candidate = folder.appendingPathComponent(name)
@@ -168,7 +168,7 @@ enum Clipboard {
         board.setString(text, forType: .string)
     }
 
-    static func copy(_ item: CaptureItem) {
+    @MainActor static func copy(_ item: CaptureItem) {
         switch item.kind {
         case .image: copyImage(at: item.outgoingFile())
         case .video: copyFiles([item.outgoingFile()])

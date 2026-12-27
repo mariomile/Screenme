@@ -51,7 +51,7 @@ final class CaptureSearchTests: XCTestCase {
     func testFindsACaptureByAppWindowCategoryNameAndKeywords() {
         let item = CaptureItem(url: URL(fileURLWithPath: "/tmp/a.png"), kind: .image, name: "Checkout bug",
                                source: CaptureSource(app: "Ghostty", bundleID: "com.mitchellh.ghostty", window: "pnpm dev"))
-        let analysis = CaptureAnalysis(modified: .now, size: .zero, lines: [CaptureTextLine(text: "TypeError")], category: .error,
+        let analysis = CaptureAnalysis(modified: .now, media: Media(size: .zero), lines: [CaptureTextLine(text: "TypeError")], category: .error,
                                        title: "Build error", keywords: ["stripe"])
         for query in ["ghostty", "pnpm", "errors", "checkout", "stripe", "build typeerror", "today screenshot", ""] {
             XCTAssertTrue(CaptureSearch.matches(CaptureSearch.tokens(query), item, analysis), query)

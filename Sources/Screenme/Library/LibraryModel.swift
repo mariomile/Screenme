@@ -43,11 +43,8 @@ struct LibraryEntry: Identifiable {
     var title: String {
         item.name ?? analysis?.title ?? item.source?.window ?? item.url.deletingPathExtension().lastPathComponent
     }
-    /// In pixels.
-    var size: CGSize? { analysis?.size ?? media?.size }
-    var duration: TimeInterval? { analysis?.duration ?? media?.duration }
     /// Width over height.
-    var aspect: CGFloat { size.map { $0.height > 0 ? $0.width / $0.height : 1.6 } ?? 1.6 }
+    var aspect: CGFloat { (media?.size).map { $0.height > 0 ? $0.width / $0.height : 1.6 } ?? 1.6 }
 
     var kindTitle: String {
         switch item.kind {
@@ -129,7 +126,8 @@ final class LibraryModel: ObservableObject {
     }
 
     func entry(_ item: CaptureItem) -> LibraryEntry {
-        LibraryEntry(item: item, analysis: index.analyses[item.id], media: index.media[item.id], revision: history.revision(of: item.url))
+        let analysis = index.analyses[item.id]
+        return LibraryEntry(item: item, analysis: analysis, media: analysis?.media ?? index.media[item.id], revision: history.revision(of: item.url))
     }
 
     private func refresh() {
@@ -174,7 +172,7 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Actions
 
-    /// Runs `action` on the selection: on each capture where that makes sense, else on the only one selected.
+    /// Runs `action` on what is selected.
     func perform(_ action: CaptureAction) {
         let items = selected.map(\.item)
         // The capture that takes the place of the ones going, so the keys carry on from there.
@@ -182,31 +180,12 @@ final class LibraryModel: ObservableObject {
             let next = entries[last...].first { !selection.contains($0.id) } ?? entries[..<last].last { !selection.contains($0.id) }
             selection = Set([next].compactMap { $0?.id })
         }
-        guard items.count != 1 else {
-            Task { await action.perform(items[0]) }
-            return
-        }
-        guard !items.isEmpty else { return }
-        switch action {
-        case .copy:
-            Clipboard.copyFiles(items.map { $0.outgoingFile() })
-            action.confirm()
-        case .save:
-            let saved = items.compactMap { try? Storage.save($0) }
-            guard saved.count == items.count else { return Feedback.failure("Could not save") }
-            action.confirm(savedTo: saved[0])
-        case .reveal:
-            NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
-        case .trash:
-            items.forEach(history.trash)
-            action.confirm()
-        default:
-            break
+        switch items.count {
+        case 0: break
+        case 1: Task { await action.perform(items[0]) }
+        default: action.performTogether(items, in: history)
         }
     }
-
-    /// What `perform` can do with several captures at once.
-    static let actionsForMany: [CaptureAction] = [.copy, .save, .reveal, .trash]
 
     func rename(_ entry: LibraryEntry, to name: String) {
         isRenaming = false

@@ -41,8 +41,8 @@ final class LibraryTests: PrefsSandboxTestCase {
 
     nonisolated private static func reading(_ item: CaptureItem, text: String, previous: CaptureAnalysis? = nil, print: [Float] = [1, 0]) -> CaptureAnalyzer.Reading? {
         guard let modified = CaptureAnalyzer.modificationDate(of: item.url) else { return nil }
-        var analysis = CaptureAnalysis(modified: modified, size: CGSize(width: 200, height: 100), lines: [CaptureTextLine(text: text)], category: .other)
-        if let previous, previous.sortedByModel { (analysis.category, analysis.sortedByModel) = (previous.category, true) }
+        var analysis = CaptureAnalysis(modified: modified, media: Media(size: CGSize(width: 200, height: 100)), lines: [CaptureTextLine(text: text)], category: .other)
+        if let previous, previous.sorting == .byModel { (analysis.category, analysis.sorting) = (previous.category, .byModel) }
         return .init(analysis: analysis, print: print)
     }
 
@@ -80,11 +80,11 @@ final class LibraryTests: PrefsSandboxTestCase {
         index.isModelAvailable = { true }
         index.sort = { _, analysis in
             var analysis = analysis
-            (analysis.category, analysis.sortedByModel) = (.design, true)
+            (analysis.category, analysis.sorting) = (.design, .byModel)
             return analysis
         }
         await index.load()
-        try await waitUntil { index.analyses[item.id]?.sortedByModel == true }
+        try await waitUntil { index.analyses[item.id]?.sorting == .byModel }
 
         index.read = { item, previous in Self.reading(item, text: "edited", previous: previous) }
         NotificationCenter.default.post(name: .captureUpdated, object: item.url)
@@ -153,15 +153,15 @@ final class LibraryTests: PrefsSandboxTestCase {
         await index.load()
         try await waitUntil { index.toRead == 0 }
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(index.analyses[item.id]?.modelDeclined, false)
+        XCTAssertEqual(index.analyses[item.id]?.sorting, .byRules)
 
         index.sort = { _, analysis in
             var analysis = analysis
-            analysis.sortedByModel = true
+            analysis.sorting = .byModel
             return analysis
         }
         try add("b.png")
-        try await waitUntil { index.analyses.count == 2 && index.analyses.values.allSatisfy(\.sortedByModel) }
+        try await waitUntil { index.analyses.count == 2 && index.analyses.values.allSatisfy { $0.sorting == .byModel } }
     }
 
     func testSimilarAreTheNearOnesNearestFirst() async throws {

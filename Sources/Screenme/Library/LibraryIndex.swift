@@ -1,11 +1,10 @@
-import Accelerate
 import AppKit
 import Combine
 
 /// What the Library knows about every capture: its text, category and looks. New and edited captures are read as they
 /// come, one at a time at background priority, waiting while a recording runs or the Mac is hot or low on power.
 /// Every capture is read (quick) before any goes to the model (slow), newest first, so search covers the whole
-/// Library within minutes. One JSON file per capture, and one for its feature print, in Application Support.
+/// Library within minutes. `LibraryStore` keeps it all on disk.
 @MainActor
 final class LibraryIndex: ObservableObject {
     static let shared = LibraryIndex(history: .shared, directory: ScreenmePaths.support.appendingPathComponent("Library", isDirectory: true), isPaused: {
@@ -29,9 +28,8 @@ final class LibraryIndex: ObservableObject {
     var pause = Duration.seconds(4)
 
     private let history: CaptureHistory
-    private let directory: URL
+    private let store: LibraryStore
     private let isPaused: @MainActor () -> Bool
-    private let writer = DispatchQueue(label: "dev.mariomiletta.Screenme.library", qos: .utility)
     private var loading: Task<Void, Never>?
     private var isLoaded = false
     private var worker: Task<Void, Never>?
@@ -43,7 +41,7 @@ final class LibraryIndex: ObservableObject {
 
     init(history: CaptureHistory, directory: URL, isPaused: @escaping @MainActor () -> Bool = { false }) {
         self.history = history
-        self.directory = directory
+        store = LibraryStore(directory: directory)
         self.isPaused = isPaused
     }
 
@@ -61,12 +59,11 @@ final class LibraryIndex: ObservableObject {
             self.unreadable.remove(item.id)
             self.sync()
         }.store(in: &subscriptions)
-        let items = history.items, directory = directory
+        let items = history.items, store = store
         let saved = await Task.detached(priority: .userInitiated) { () -> (analyses: [UUID: CaptureAnalysis], media: [UUID: Media], changed: Set<UUID>) in
             var analyses: [UUID: CaptureAnalysis] = [:], media: [UUID: Media] = [:], changed: Set<UUID> = []
             for item in items {
-                if let data = try? Data(contentsOf: Self.file(item.id, in: directory)),
-                   let analysis = try? JSONDecoder().decode(CaptureAnalysis.self, from: data) {
+                if let analysis = store.analysis(of: item.id) {
                     analyses[item.id] = analysis
                     if CaptureAnalyzer.modificationDate(of: item.url) != analysis.modified { changed.insert(item.id) }
                 } else {
@@ -75,11 +72,7 @@ final class LibraryIndex: ObservableObject {
             }
             // Captures that went while nothing was watching, like the ones that expired at launch: their text goes too.
             // An empty history more likely failed to load than lost every capture.
-            let live = Set(items.map(\.id.uuidString))
-            for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-            where !live.isEmpty && !live.contains(file.deletingPathExtension().lastPathComponent) {
-                try? FileManager.default.removeItem(at: file)
-            }
+            if !items.isEmpty { store.remove(store.saved().subtracting(items.map(\.id))) }
             return (analyses, media, changed)
         }.value
         (analyses, media) = (saved.analyses, saved.media)
@@ -96,12 +89,7 @@ final class LibraryIndex: ObservableObject {
         if !gone.isEmpty, !live.isEmpty {
             analyses = analyses.filter { live.contains($0.key) }
             media = media.filter { live.contains($0.key) }
-            for id in gone {
-                writer.async { [directory] in
-                    try? FileManager.default.removeItem(at: Self.file(id, in: directory))
-                    try? FileManager.default.removeItem(at: Self.printFile(id, in: directory))
-                }
-            }
+            store.remove(gone)
         }
         count()
         guard worker == nil, toRead + toSort > 0 else { return }
@@ -115,7 +103,7 @@ final class LibraryIndex: ObservableObject {
     }
 
     private func needsSorting(_ item: CaptureItem) -> Bool {
-        analyses[item.id].map { !$0.sortedByModel && !$0.modelDeclined } ?? false
+        analyses[item.id]?.sorting == .byRules
     }
 
     private func count() {
@@ -152,43 +140,11 @@ final class LibraryIndex: ObservableObject {
         guard history.items.contains(where: { $0.id == item.id }) else { return }
         analyses[item.id] = analysis
         media[item.id] = nil
-        writer.async { [directory] in
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? JSONEncoder().encode(analysis).write(to: Self.file(item.id, in: directory), options: .atomic)
-            if let print { try? print.withUnsafeBytes { Data($0) }.write(to: Self.printFile(item.id, in: directory), options: .atomic) }
-        }
+        store.keep(analysis, print: print, for: item.id)
     }
-
-    nonisolated private static func file(_ id: UUID, in directory: URL) -> URL { directory.appendingPathComponent("\(id.uuidString).json") }
-    nonisolated private static func printFile(_ id: UUID, in directory: URL) -> URL { directory.appendingPathComponent("\(id.uuidString).print") }
-
-    // MARK: Similar
 
     /// The captures that look like `id`, nearest first.
     func similar(to id: UUID, limit: Int = 6) async -> [UUID] {
-        let others = history.items.map(\.id).filter { $0 != id && analyses[$0] != nil }
-        // A capture read a moment ago: its print may still be on its way to the disk.
-        await withCheckedContinuation { done in writer.async { done.resume() } }
-        return await Self.nearest(id, among: others, in: directory, limit: limit)
+        await store.similar(to: id, among: history.items.map(\.id).filter { $0 != id && analyses[$0] != nil }, limit: limit)
     }
-
-    /// Off the main actor, and stops when its caller does, as when the selection moves on.
-    nonisolated private static func nearest(_ id: UUID, among others: [UUID], in directory: URL, limit: Int) async -> [UUID] {
-        func print(_ id: UUID) -> [Float]? {
-            guard let data = try? Data(contentsOf: printFile(id, in: directory)), !data.isEmpty else { return nil }
-            return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-        }
-        guard let target = print(id) else { return [] }
-        var near: [(id: UUID, distance: Float)] = []
-        for other in others {
-            if Task.isCancelled { return [] }
-            guard let candidate = print(other), candidate.count == target.count else { continue }
-            let distance = vDSP.distanceSquared(target, candidate).squareRoot()
-            if distance < alike { near.append((other, distance)) }
-        }
-        return near.sorted { $0.distance < $1.distance }.prefix(limit).map(\.id)
-    }
-
-    /// The distance between feature prints under which two captures count as similar.
-    nonisolated static let alike: Float = 0.6
 }

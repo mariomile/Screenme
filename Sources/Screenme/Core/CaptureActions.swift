@@ -91,7 +91,6 @@ enum CaptureAction: CaseIterable {
     @MainActor @discardableResult
     func perform(_ item: CaptureItem) async -> Bool {
         guard isAvailable(for: item.kind) else { return false }
-        let item = item.named
         switch self {
         case .copy:
             Clipboard.copy(item)
@@ -158,6 +157,30 @@ enum CaptureAction: CaseIterable {
             confirm()
         }
         return true
+    }
+
+    /// What can be done with several captures at once.
+    static let together: [CaptureAction] = [.copy, .save, .reveal, .trash]
+
+    /// Runs one of `together` on all of `items`, confirmed once.
+    @MainActor
+    func performTogether(_ items: [CaptureItem], in history: CaptureHistory) {
+        switch self {
+        case .copy:
+            Clipboard.copyFiles(items.map { $0.outgoingFile() })
+            confirm()
+        case .save:
+            let saved = items.compactMap { try? Storage.save($0) }
+            guard saved.count == items.count else { return Feedback.failure("Could not save") }
+            confirm(savedTo: saved.first)
+        case .reveal:
+            NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
+        case .trash:
+            items.forEach(history.trash)
+            confirm()
+        case .copyForAI, .reportForAI, .copyMarkdown, .copyPath, .saveAs, .share, .uploadLink, .edit, .pin:
+            assertionFailure("\(self) takes one capture")
+        }
     }
 
     /// The one toast for this action, for code that did the work its own way (the editors).

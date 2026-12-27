@@ -23,7 +23,7 @@ final class CopyActionsTests: PrefsSandboxTestCase {
         XCTAssertEqual(CaptureAction.markdownImage(for: url), "![shot (1)](/tmp/shot%20%281%29.gif)")
     }
 
-    func testSavedCopyIsFoundUnderItsOwnOrANumberedName() throws {
+    @MainActor func testSavedCopyIsFoundUnderItsOwnOrANumberedName() throws {
         let capture = folder.appendingPathComponent("Shot.png")
         try Data("new".utf8).write(to: capture)
         XCTAssertNil(Storage.savedCopy(of: CaptureItem(url: capture, kind: .image)))
@@ -35,7 +35,7 @@ final class CopyActionsTests: PrefsSandboxTestCase {
         XCTAssertEqual(Storage.savedCopy(of: CaptureItem(url: capture, kind: .image)), saved)
     }
 
-    func testAnEditedCaptureNoLongerMatchesItsSavedCopy() throws {
+    @MainActor func testAnEditedCaptureNoLongerMatchesItsSavedCopy() throws {
         let capture = folder.appendingPathComponent("Shot.png")
         try Data("before".utf8).write(to: capture)
         try Storage.save(CaptureItem(url: capture, kind: .image))

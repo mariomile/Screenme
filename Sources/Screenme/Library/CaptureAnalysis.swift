@@ -14,19 +14,22 @@ struct CaptureTextLine: Codable, Equatable {
 struct CaptureAnalysis: Codable, Equatable {
     /// When the file read was last modified: a file changed since is read again.
     var modified: Date
-    /// In pixels.
-    var size: CGSize
-    /// In seconds, for a recording.
-    var duration: TimeInterval?
+    var media: Media
     var lines: [CaptureTextLine] = []
     var category: CaptureCategory
-    /// True once Apple's on-device model chose the category; the rules' choice stands until then.
-    var sortedByModel = false
-    /// The model gave no answer (its guardrails, a language it does not speak): it is not asked again.
-    var modelDeclined = false
+    var sorting = Sorting.byRules
     /// A short description, written by the model.
     var title: String?
     var keywords: [String] = []
+
+    /// Who chose the category.
+    enum Sorting: String, Codable {
+        /// The rules, until Apple's on-device model is asked.
+        case byRules
+        case byModel
+        /// The model gave no answer (its guardrails, a language it does not speak): the rules' choice stands.
+        case declined
+    }
 
     var text: String { lines.map(\.text).joined(separator: "\n") }
 }

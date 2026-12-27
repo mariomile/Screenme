@@ -32,10 +32,10 @@ enum CaptureAnalyzer {
             }
         }
 
-        var analysis = CaptureAnalysis(modified: modified, size: media.size, duration: media.duration, lines: lines,
+        var analysis = CaptureAnalysis(modified: modified, media: media, lines: lines,
                                        category: CategoryRules.category(source: item.source, text: lines.map(\.text).joined(separator: "\n"), isRecording: item.kind != .image))
-        if let previous, previous.sortedByModel {
-            (analysis.category, analysis.title, analysis.keywords, analysis.sortedByModel) = (previous.category, previous.title, previous.keywords, true)
+        if let previous, previous.sorting == .byModel {
+            (analysis.category, analysis.title, analysis.keywords, analysis.sorting) = (previous.category, previous.title, previous.keywords, .byModel)
         }
         return Reading(analysis: analysis, print: (try? featurePrint(of: first)) ?? [])
     }
@@ -93,21 +93,21 @@ enum CaptureAnalyzer {
         let prompt = prompt(for: item, analysis)
         var insight: Insight?
         do {
-            if let image = await frames(of: item, duration: analysis.duration, limit: 1).first { insight = try await ask(prompt, image: image) }
+            if let image = await frames(of: item, duration: analysis.media.duration, limit: 1).first { insight = try await ask(prompt, image: image) }
             // A picture can be too much for the model; the text alone still works.
             if insight == nil { insight = try await ask(prompt) }
         } catch {
             return nil
         }
         guard let insight else {
-            analysis.modelDeclined = true
+            analysis.sorting = .declined
             return analysis
         }
         analysis.category = insight.category
         let title = insight.title.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         analysis.title = title.isEmpty ? nil : title
         analysis.keywords = Set(insight.keywords.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }).filter { !$0.isEmpty }.sorted()
-        analysis.sortedByModel = true
+        analysis.sorting = .byModel
         return analysis
     }
 
@@ -164,8 +164,10 @@ enum CaptureAnalyzer {
 }
 
 /// The size in pixels and, for a recording, the length of a capture file, read from its header.
-struct Media: Equatable {
+struct Media: Codable, Equatable {
+    /// In pixels.
     var size: CGSize
+    /// In seconds.
     var duration: TimeInterval?
 
     static func of(_ item: CaptureItem) async -> Media? {

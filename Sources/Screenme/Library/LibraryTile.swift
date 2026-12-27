@@ -66,7 +66,7 @@ struct LibraryTile: View {
 
     private var badge: some View {
         HStack(spacing: 3) {
-            if let duration = entry.duration {
+            if let duration = entry.media?.duration {
                 Image(systemName: "play.fill").font(.system(size: 7, weight: .bold))
                 Text(Duration.format(duration))
             } else {
@@ -89,7 +89,7 @@ struct LibraryTile: View {
                     .font(.dsCaption).foregroundStyle(Palette.secondaryLabel).lineLimit(1)
             }
             Spacer(minLength: Space.m)
-            Text(entry.duration.map { Duration.format($0) } ?? entry.analysis?.category.title ?? entry.kindTitle)
+            Text((entry.media?.duration).map { Duration.format($0) } ?? entry.analysis?.category.title ?? entry.kindTitle)
                 .font(.dsCaption.monospacedDigit())
                 .foregroundStyle(Palette.secondaryLabel)
                 .padding(.trailing, Space.m)

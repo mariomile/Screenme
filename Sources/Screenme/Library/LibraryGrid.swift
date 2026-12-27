@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Quartz
 import SwiftUI
 
@@ -108,6 +109,8 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
     /// Where a run of selected captures started and where the arrow keys are now.
     private var anchor = 0, cursor = 0
 
+    private static let arrows: Set = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow]
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // The arrow keys and Space work at once, unless the user is already typing a search.
@@ -134,11 +137,12 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        switch (event.keyCode, flags) {
-        case (49, []): togglePreview()
-        case (36, []): model?.startRenaming()
-        case (51, .command): model?.perform(.trash)
-        case (123...126, []), (123...126, .shift): moveSelection(event.keyCode, extending: flags == .shift)
+        let key = Int(event.keyCode)
+        switch (key, flags) {
+        case (kVK_Space, []): togglePreview()
+        case (kVK_Return, []): model?.startRenaming()
+        case (kVK_Delete, .command): model?.perform(.trash)
+        case (_, []) where Self.arrows.contains(key), (_, .shift) where Self.arrows.contains(key): moveSelection(key, extending: flags == .shift)
         default:
             if flags == .command, event.charactersIgnoringModifiers == "c" { model?.perform(.copy) } else { super.keyDown(with: event) }
         }
@@ -146,7 +150,7 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
 
     /// Left and right go through the captures in order, across rows; up and down go to the nearest one in the next row.
     /// AppKit's own arrows look for the nearest tile, which in rows of uneven tiles skips some.
-    private func moveSelection(_ key: UInt16, extending: Bool) {
+    private func moveSelection(_ key: Int, extending: Bool) {
         let count = numberOfItems(inSection: 0)
         guard count > 0, let layout = collectionViewLayout as? LibraryCollectionLayout else { return }
         if let only = selectionIndexPaths.first, selectionIndexPaths.count == 1 { (anchor, cursor) = (only.item, only.item) }
@@ -155,9 +159,9 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
         } else {
             cursor = min(cursor, count - 1)
             switch key {
-            case 123: cursor = max(cursor - 1, 0)
-            case 124: cursor = min(cursor + 1, count - 1)
-            default: cursor = layout.item(nextTo: cursor, down: key == 125)
+            case kVK_LeftArrow: cursor = max(cursor - 1, 0)
+            case kVK_RightArrow: cursor = min(cursor + 1, count - 1)
+            default: cursor = layout.item(nextTo: cursor, down: key == kVK_DownArrow)
             }
             if !extending { anchor = cursor }
         }
@@ -206,7 +210,7 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
     }
 
     private func sections(for items: [CaptureItem]) -> [[NSMenuItem]] {
-        let actions = LibraryModel.actionsForMany.map { action in
+        let actions = CaptureAction.together.map { action in
             NSMenuItem(title: action.title(for: .image), symbol: action.symbol(for: .image), toolTip: "") { [weak model] in model?.perform(action) }
         }
         return [ImageJoin.available(for: items).map { join in
@@ -246,7 +250,7 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
 
     /// The arrow keys go on moving through the grid while the preview is open.
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        guard event.type == .keyDown, (123...126).contains(event.keyCode) else { return false }
+        guard event.type == .keyDown, Self.arrows.contains(Int(event.keyCode)) else { return false }
         keyDown(with: event)
         return true
     }
@@ -256,91 +260,4 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
         guard let path = selectionIndexPaths.first, let tile = self.item(at: path)?.view, let window else { return .zero }
         return window.convertToScreen(tile.convert(tile.bounds, to: nil))
     }
-}
-
-/// The grid is justified like a photo library: each capture keeps its shape and every full row spans the width.
-/// The list is one row per capture. Frames are worked out once per change and searched by position, so scrolling costs
-/// the same however many there are.
-final class LibraryCollectionLayout: NSCollectionViewLayout {
-    var style = LibraryLayout.grid
-    /// Width over height of each capture, in order.
-    var aspects: [CGFloat] = []
-
-    private static let rowHeight: CGFloat = 150
-    private static let listRowHeight: CGFloat = 60
-    private static let margins = NSEdgeInsets(top: 4, left: 12, bottom: 20, right: 12)
-    /// Between two tiles; each also has `LibraryTile.inset` around its picture.
-    private static let gap: CGFloat = 2
-    /// Panoramas and very tall captures are fitted into these bounds instead of becoming slivers.
-    private static let shapes: ClosedRange<CGFloat> = 0.6...2.4
-
-    private var frames: [CGRect] = []
-    private var size = CGSize.zero
-
-    override func prepare() {
-        super.prepare()
-        let width = max(200, collectionView?.enclosingScrollView?.contentSize.width ?? 800)
-        frames = style == .grid ? Self.grid(aspects, width: width) : aspects.indices.map {
-            CGRect(x: Self.margins.left, y: Self.margins.top + CGFloat($0) * (Self.listRowHeight + Self.gap),
-                   width: width - Self.margins.left - Self.margins.right, height: Self.listRowHeight)
-        }
-        size = CGSize(width: width, height: (frames.last?.maxY ?? 0) + Self.margins.bottom)
-    }
-
-    static func grid(_ aspects: [CGFloat], width: CGFloat) -> [CGRect] {
-        let chrome = LibraryTile.inset * 2, usable = width - margins.left - margins.right
-        var frames: [CGRect] = [], row: [CGFloat] = [], y = margins.top
-
-        func place(height: CGFloat, fills: Bool) {
-            var x = margins.left
-            for (index, aspect) in row.enumerated() {
-                // The last tile of a full row takes up the rounding, so the row ends flush.
-                let tile = fills && index == row.count - 1 ? margins.left + usable - x : (aspect * height + chrome).rounded(.down)
-                frames.append(CGRect(x: x, y: y, width: tile, height: (height + chrome).rounded()))
-                x += tile + gap
-            }
-            y += (height + chrome).rounded() + gap
-            row = []
-        }
-
-        for aspect in aspects {
-            row.append(min(max(aspect, shapes.lowerBound), shapes.upperBound))
-            let fixed = CGFloat(row.count) * chrome + CGFloat(row.count - 1) * gap, total = row.reduce(0, +)
-            if total * rowHeight + fixed >= usable { place(height: max(40, (usable - fixed) / total), fills: true) }
-        }
-        if !row.isEmpty { place(height: rowHeight, fills: false) }
-        return frames
-    }
-
-    override var collectionViewContentSize: NSSize { size }
-
-    override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
-        // Rows go down, so maxY never decreases: find the first one in `rect` by halves.
-        var low = 0, high = frames.count
-        while low < high {
-            let middle = (low + high) / 2
-            if frames[middle].maxY < rect.minY { low = middle + 1 } else { high = middle }
-        }
-        return frames.indices[low...].prefix { frames[$0].minY <= rect.maxY }.map(attributes)
-    }
-
-    override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
-        frames.indices.contains(indexPath.item) ? attributes(indexPath.item) : nil
-    }
-
-    /// The capture in the row above or below `index` closest to under it; `index` itself in the first or last row.
-    func item(nextTo index: Int, down: Bool) -> Int {
-        let from = frames[index]
-        let others = frames.indices.filter { down ? frames[$0].minY > from.minY : frames[$0].minY < from.minY }
-        guard let row = (down ? others.first : others.last).map({ frames[$0].minY }) else { return index }
-        return others.filter { frames[$0].minY == row }.min { abs(frames[$0].midX - from.midX) < abs(frames[$1].midX - from.midX) } ?? index
-    }
-
-    private func attributes(_ index: Int) -> NSCollectionViewLayoutAttributes {
-        let attributes = NSCollectionViewLayoutAttributes(forItemWith: IndexPath(item: index, section: 0))
-        attributes.frame = frames[index]
-        return attributes
-    }
-
-    override func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool { newBounds.width != size.width }
 }
