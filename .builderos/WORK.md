@@ -4,17 +4,17 @@ The work list for this checkout: one row per piece of work, in the order it will
 
 ## Last session
 **Date:** 2026-12-27 · **By:** Claude, for Mario
-**Branch:** library
-**Did:** merged Record for Agent (pull request 6). Built stage 2 of row 4, the Library, in place of the History window, then restructured its code after a strict quality review; an independent review of the restructuring found nothing serious. 347 + 28 unit tests pass. Installed on Mario's Mac, his 425 captures are read again in the new format
-**Stopped at:** draft pull request 7 open and up to date. The interface tests have not run since the restructuring: macOS times out enabling automation, which only Mario can allow. The Record for Agent interface test also waits for Mario's answer about speech recognition
-**Next:** Mario tries the Library; the interface tests run again once macOS allows them; merge, then stage 3 of row 4, the screenshot editor
+**Branch:** screenshot-editor
+**Did:** merged the Library (pull request 7). Built stage 3 of row 4, the screenshot editor: floating tool row, look card with saved looks, border, perspective and progressive blur, drawing in place with the same row. An independent review found faults, all fixed. 360 + 28 unit tests pass, edits made before are drawn the same to the pixel. Mario asked to finish every remaining stage without questions and to get one report at the end
+**Stopped at:** stage 4, the recording folder, written on recording-folder with its tests passing, not yet tried with a real recording. The interface tests still cannot run: macOS times out enabling automation, which only Mario can allow
+**Next:** try stage 4 with real recordings, then stages 5 to 8, then the report to Mario
 
 ## Open
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
 |---|---|---|---|---|---|---|---|---|
 | 1 | On-screen text per keyframe in the Report for AI | hand a recording to Claude with the context it needs | to try | Mario | | initiatives/report-keyframe-text, claude/mystifying-goldberg-775d79 | record a bug with text on screen, make the Report for AI, paste it into Claude | 2026-12-12 |
 | 2 | Draw on an area capture in place, tools hidden from Settings | Mario draws on every area capture and goes through Edit today | to try | Mario | | initiatives/area-markup, area-markup | in the installed app, capture an area, draw an arrow, press Return and paste; hide a tool in Settings > Screenshots > Drawing tools | 2026-12-18 |
-| 4 | Take over what Screendrop does better, keeping what Screenme does better | Mario wants Screendrop's level with our extras on top | doing | Claude | | docs/plans/screendrop-level.md, stage 1 merged, stage 2 on library | stage 2, in the installed app: open Library from the menu bar, search a word you remember from a screenshot, press Space, Return to rename, pick an app in the sidebar, select two and choose Before & After | 2026-12-27 |
+| 4 | Take over what Screendrop does better, keeping what Screenme does better | Mario wants Screendrop's level with our extras on top | doing | Claude | | docs/plans/screendrop-level.md, stages 1 to 3 merged, stage 4 on recording-folder | Library: open it from the menu bar, search a word you remember from a screenshot, press Space, Return to rename. Editor: open a screenshot, tilt it and blur an edge in the look card, save the look, press Done | 2026-12-27 |
 | 5 | Record for agent, like Loom: button in the recording bar, pick an element on screen, thumbnails of what was pointed at, visited links, a prompt split into tasks to review, Send to agent | Mario asked to integrate https://www.loom.com/share/7b38f40233934ed7bd995d043b83b228 | to try | Mario | | main, merged from record-for-agent | in the installed app: ⇧⌘5, pick the screen, For Agent, press the pointer button on the bar, point at things while you talk, stop, check the tasks, Send | 2026-12-26 |
 
 ## Closed
