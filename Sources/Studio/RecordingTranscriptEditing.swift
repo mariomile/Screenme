@@ -16,9 +16,11 @@ nonisolated enum TranscriptEditPlanner {
     private static let fillerSpellings: Set<String> = [
         "um", "umm", "ummm", "uh", "uhh", "uhhh", "uhm", "uhmm",
         "er", "erm", "hmm", "hm", "hmmm", "mhm", "mmm",
-        // Italian. The transcriber writes a lone "ehm" as "M" or "AM" too, but those are also words.
+        // Italian.
         "ehm", "ehmm", "mh", "mhh", "mmh", "uhmmm",
     ]
+    /// How the transcriber writes a lone Italian "ehm".
+    private static let misheardFillers: Set<String> = ["M", "AM"]
 
     /// A word cut bites up to this far into the silence around it, so the
     /// splice lands in the pause instead of clipping a neighboring word.
@@ -31,15 +33,14 @@ nonisolated enum TranscriptEditPlanner {
     /// Silence cuts shorter than this aren't worth a splice.
     private static let minimumSilenceCut: TimeInterval = 0.3
 
-    static func isFiller(_ word: RecordingTranscriptWord) -> Bool {
-        let normalized = word.displayText
-            .lowercased()
-            .filter(\.isLetter)
-        return fillerSpellings.contains(normalized)
-    }
-
     static func fillerIndices(in words: [RecordingTranscriptWord]) -> [Int] {
-        words.indices.filter { isFiller(words[$0]) }
+        words.indices.filter { index in
+            let letters = words[index].displayText.filter(\.isLetter)
+            if fillerSpellings.contains(letters.lowercased()) { return true }
+            // After a number they are a time or a size: "9 AM", "30 M".
+            let followsNumber = index > 0 && words[index - 1].displayText.contains(where: \.isNumber)
+            return misheardFillers.contains(letters) && words[index].displayText.allSatisfy { !$0.isNumber } && !followsNumber
+        }
     }
 
     /// Source range that removes the words at `range`, biting into the
@@ -167,8 +168,12 @@ nonisolated extension TranscriptEditPlanner {
     private static let retakeGapWords = 5
     /// A restart further than this from the first try is a new thought.
     private static let retakeWindow: TimeInterval = 12
-    /// Words that are fine said twice in a row ("I know that that works").
-    private static let allowedDoubles: Set<String> = ["that", "had", "is", "do", "very", "really", "no", "bye"]
+    /// What is fine said twice in a row ("I know that that works").
+    private static let allowedDoubles: Set<String> = [
+        "that", "had", "is", "do", "very", "really", "no", "bye",
+        // Italian.
+        "sì", "ciao", "molto", "tanto", "piano", "quasi", "subito", "così", "via", "poco", "a poco", "ben", "proprio", "grazie",
+    ]
 
     /// Sentences started over: the same run of words said again shortly
     /// after, with the first try (and anything between) suggested for the
@@ -188,7 +193,7 @@ nonisolated extension TranscriptEditPlanner {
                 guard index + length <= keys.count else { continue }
                 let run = keys[index..<(index + length)]
                 guard !run.contains(where: \.isEmpty) else { continue }
-                if length == 1, allowedDoubles.contains(run.first ?? "") { continue }
+                if allowedDoubles.contains(run.joined(separator: " ")) { continue }
 
                 let maximumGap = length >= 3 ? retakeGapWords : 0
                 let firstRestart = index + length

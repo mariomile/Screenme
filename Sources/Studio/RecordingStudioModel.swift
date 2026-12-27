@@ -3778,11 +3778,12 @@ final class RecordingStudioModel {
         var spans: [TranscriptWordSpan] = []
         spans.reserveCapacity(words.count)
         for (index, word) in words.enumerated() {
-            guard let start = timeline.editorTime(forSourceTime: word.start)
-                    ?? timeline.editorTime(forSourceTime: word.midpoint),
-                  let end = timeline.editorTime(forSourceTime: word.end)
-                    ?? timeline.editorTime(forSourceTime: word.midpoint),
-                  end >= start else { continue }
+            // A cut word can still touch the clips beside it with its ends,
+            // when nothing was silent around it: its middle decides.
+            guard let middle = timeline.editorTime(forSourceTime: word.midpoint) else { continue }
+            let start = timeline.editorTime(forSourceTime: word.start) ?? middle
+            let end = timeline.editorTime(forSourceTime: word.end) ?? middle
+            guard end >= start else { continue }
             spans.append(TranscriptWordSpan(index: index, editorStart: start, editorEnd: end, text: word.displayText))
         }
         memo.transcriptWordSpans = spans
