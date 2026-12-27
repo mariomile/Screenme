@@ -138,6 +138,8 @@ private struct LibrarySidebar: View {
                         Text("Your next captures are grouped here by app. Earlier ones did not keep theirs.")
                             .font(.dsCaption)
                             .foregroundStyle(Palette.secondaryLabel)
+                            // A sidebar list keeps its rows to one line.
+                            .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                             .selectionDisabled()
                     }

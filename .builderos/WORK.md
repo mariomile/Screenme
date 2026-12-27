@@ -5,9 +5,9 @@ The work list for this checkout: one row per piece of work, in the order it will
 ## Last session
 **Date:** 2026-12-27 · **By:** Claude, for Mario
 **Branch:** library
-**Did:** merged Record for Agent (pull request 6). Built stage 2 of row 4, the Library, in place of the History window; it is installed and its draft pull request 7 is open. Then a strict code quality review restructured its code (commit `2087b6f`, on the `library` branch, not pushed or installed yet): 347 + 28 unit tests pass
-**Stopped at:** an independent review of that commit is running. The interface tests did not start: macOS timed out enabling automation, and a macOS window on Mario's Mac waits for an answer. The Record for Agent interface test also waits for Mario's answer about speech recognition
-**Next:** fix what the review finds, run the interface tests, install, push to pull request 7. Then Mario tries the Library and merges, and stage 3 of row 4 starts, the screenshot editor
+**Did:** merged Record for Agent (pull request 6). Built stage 2 of row 4, the Library, in place of the History window, then restructured its code after a strict quality review; an independent review of the restructuring found nothing serious. 347 + 28 unit tests pass. Installed on Mario's Mac, his 425 captures are read again in the new format
+**Stopped at:** draft pull request 7 open and up to date. The interface tests have not run since the restructuring: macOS times out enabling automation, which only Mario can allow. The Record for Agent interface test also waits for Mario's answer about speech recognition
+**Next:** Mario tries the Library; the interface tests run again once macOS allows them; merge, then stage 3 of row 4, the screenshot editor
 
 ## Open
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
