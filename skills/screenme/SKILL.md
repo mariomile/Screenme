@@ -110,6 +110,6 @@ printf %s "$SECRET" | screenme settings set s3SecretAccessKey --stdin   # secret
 screenme status
 ```
 
-Open a capture's path to look at it. Settings use the keys `screenme settings` prints, with the allowed values next to each; a wrong value is refused with what it takes. Before an upload, remember the link is public: upload only what the user asked to share. A recording keeps running until `record stop`, so stop the ones you start. Your captures go to the user's History without opening anything on their screen; use `act` when they want one copied, pinned or opened.
+Open a capture's path to look at it. Settings use the keys `screenme settings` prints, with the allowed values next to each; a wrong value is refused with what it takes. Before an upload, remember the link is public: upload only what the user asked to share. A recording keeps running until `record stop`, so stop the ones you start. Your captures go to the user's Library without opening anything on their screen; use `act` when they want one copied, pinned or opened.
 
 MCP tools for the same: `take_screenshot` (`scrolling`), `get_latest_capture`, `list_captures`, `search_captures`, `list_windows`, `start_recording`, `stop_recording`, `make_report`, `read_text`, `redact_capture`, `upload_capture`, `test_upload`, `capture_action`, `get_settings`, `set_setting`, `get_status`.

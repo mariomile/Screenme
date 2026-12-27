@@ -1,6 +1,6 @@
 import AppKit
 
-/// Joins several screenshots into one image, side by side or stacked, for "Combine" in History
+/// Joins several screenshots into one image, side by side or stacked, for "Combine" in the Library
 /// and "Before & After".
 enum ImageCombiner {
     enum Layout {

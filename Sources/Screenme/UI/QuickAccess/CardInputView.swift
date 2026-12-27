@@ -149,7 +149,7 @@ final class CardInputView: NSView, NSDraggingSource {
     // MARK: File drag
 
     private func beginFileDrag(with event: NSEvent) {
-        let url = model.item.url
+        let url = model.item.outgoingFile()
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
         let image = model.thumbnail ?? NSWorkspace.shared.icon(forFile: url.path)
         let maxSide: CGFloat = 150

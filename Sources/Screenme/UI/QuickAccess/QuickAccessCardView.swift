@@ -107,7 +107,7 @@ struct QuickAccessCardView: View {
 
             VStack {
                 HStack {
-                    SymbolButton("Close", symbol: "xmark", help: "Hides this card. The capture stays in History.", style: .circle) {
+                    SymbolButton("Close", symbol: "xmark", help: "Hides this card. The capture stays in the Library.", style: .circle) {
                         card?.dismiss()
                     }
                     Spacer()

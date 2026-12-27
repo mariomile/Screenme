@@ -44,6 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if UserDefaults.standard.string(forKey: "ScreenmeDefaultsSuite") == nil { AgentServer.shared.start() }
 
         CaptureHistory.shared.prune()
+        // Looks at what came since last time, once launch has settled.
+        Task {
+            try? await Task.sleep(for: .seconds(8))
+            await LibraryIndex.shared.load()
+        }
         TemporaryCopies.removeStale()
         Updater.shared.announceIfUpdated()
         if AppState.shared.needsSetup { OnboardingWindow.show() }

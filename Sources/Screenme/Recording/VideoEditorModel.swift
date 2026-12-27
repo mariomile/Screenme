@@ -17,13 +17,13 @@ struct VideoEditorDelivery: Sendable {
 
     static let live = VideoEditorDelivery(record: { CaptureCoordinator.shared.record($0) }, copy: { Clipboard.copy($0) })
 
-    /// Done: the export becomes the latest capture in History, and is copied when Copy file to clipboard is on.
+    /// Done: the export becomes the latest capture in the Library, and is copied when Copy file to clipboard is on.
     @MainActor func finished(_ item: CaptureItem) {
         record(item)
         if Prefs[Pref.afterRecordingCopy] { copy(item) }
     }
 
-    /// Save already put the file where the user asked; the new file still goes to History.
+    /// Save already put the file where the user asked; the new file still goes to the Library.
     @MainActor func saved(_ item: CaptureItem) {
         record(item)
     }
@@ -358,7 +358,7 @@ final class VideoEditorModel: ObservableObject {
 
                 case .saveAs:
                     // Where first, so a cancel costs nothing and a long export is not wasted.
-                    let name = item.url.deletingPathExtension().lastPathComponent + (format == .gif ? ".gif" : ".mp4")
+                    let name = (item.fileName as NSString).deletingPathExtension + (format == .gif ? ".gif" : ".mp4")
                     guard let window, let destination = await Storage.chooseDestination(suggestedName: name, attachedTo: window) else { return }
                     let output = try await renderOutput(title: "Saving")
                     try Storage.copy(output.url, to: destination)
@@ -386,11 +386,13 @@ final class VideoEditorModel: ObservableObject {
         exportProgress = 0
         let range = CMTimeRange(start: CMTime(seconds: trimStart, preferredTimescale: 600),
                                 end: CMTime(seconds: trimEnd, preferredTimescale: 600))
-        return try await VideoOutput.render(videoURL, source: source, edit: edit, range: range, spec: spec,
+        var output = try await VideoOutput.render(videoURL, source: source, edit: edit, range: range, spec: spec,
                                             progress: VideoOutput.onMain { [weak self] value in
             guard let self, let current = exportProgress else { return }
             exportProgress = max(current, value)
         })
+        output.source = item.source
+        return output
     }
 
     // MARK: Rendering

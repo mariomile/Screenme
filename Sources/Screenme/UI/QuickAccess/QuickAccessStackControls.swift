@@ -76,7 +76,7 @@ private struct StackControlsView: View {
             HStack(spacing: GlassMetrics.gap) {
                 GlassIconButton(systemImage: rightSide ? "chevron.right" : "chevron.left", help: "Tuck into the Edge", action: tuck)
                 GlassCapsuleButton(title: "Clear All", action: clear)
-                    .help("Hides every card. The captures stay in History.")
+                    .help("Hides every card. The captures stay in the Library.")
             }
         }
         .padding(Space.xs)

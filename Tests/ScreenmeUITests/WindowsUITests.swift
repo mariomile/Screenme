@@ -1,8 +1,8 @@
 import XCTest
 
-/// Screenme's own windows: History, Settings. Driven by links and keys only.
+/// Screenme's own windows: Library, Settings. Driven by links and keys only.
 final class WindowsUITests: ScreenmeUITestCase {
-    func testHistoryListsNewCaptures() {
+    func testLibraryRenamesFindsAndTrashesACapture() {
         launch()
         // One capture at a time: a link that arrives during a capture is ignored, like a shortcut.
         run("capture-area", area: CGRect(x: 300, y: 300, width: 300, height: 200))
@@ -10,8 +10,33 @@ final class WindowsUITests: ScreenmeUITestCase {
         run("capture-area", area: CGRect(x: 320, y: 320, width: 200, height: 150))
         waitForCaptures(2)
         run("open-history")
-        let history = window("Capture History")
-        XCTAssertTrue(history.images.count >= 2 || history.descendants(matching: .image).count >= 2, "the new captures should be listed")
+        let library = window("Library")
+        XCTAssertTrue(library.staticTexts["2 captures"].waitForExistence(timeout: 5))
+
+        // From the keyboard: the grid has the focus and the newest is selected, so Return renames it.
+        library.typeKey(.return, modifierFlags: [])
+        let name = library.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 3), "Return should edit the name")
+        keep(library.screenshot(), "Library rename")
+        name.typeKey("a", modifierFlags: .command)
+        name.typeText("Checkout draft\r")
+        XCTAssertTrue(library.staticTexts["Checkout draft"].waitForExistence(timeout: 3))
+
+        // The keys go back to the grid: Return names it again, Esc leaves it as it was.
+        library.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(name.waitForExistence(timeout: 3), "the grid should have the keys after a rename")
+        name.typeKey(.escape, modifierFlags: [])
+
+        library.typeKey("f", modifierFlags: .command)
+        library.typeText("draft")
+        XCTAssertTrue(library.staticTexts["1 capture"].waitForExistence(timeout: 3), "the new name should be found")
+        keep(library.screenshot(), "Library search")
+
+        library.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(library.staticTexts["2 captures"].waitForExistence(timeout: 3), "Esc should clear the search")
+        library.collectionViews["Captures"].groups.firstMatch.click()
+        library.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(library.staticTexts["1 capture"].waitForExistence(timeout: 3), "⌘⌫ should trash the selected capture")
     }
 
     func testSettingsSidebarChangesThePaneFromTheKeyboard() {

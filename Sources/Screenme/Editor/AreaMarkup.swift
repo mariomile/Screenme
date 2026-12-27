@@ -9,7 +9,7 @@ final class AreaMarkup: NSObject, EditorHost {
     enum Outcome {
         /// The capture holds the drawings. `copied`: Copy for AI already filled the clipboard.
         case done(copied: Bool)
-        /// The user closed it: the capture and its drawings stay in History, nothing else happens.
+        /// The user closed it: the capture and its drawings stay in the Library, nothing else happens.
         case closed
         /// The user wants the editor window, on this same document.
         case edit(EditorController)
@@ -133,7 +133,7 @@ final class AreaMarkup: NSObject, EditorHost {
 
     func finished(copied: Bool) { end(.done(copied: copied)) }
 
-    /// Keeps what was drawn. A failure says so and closes anyway: the capture itself is in History.
+    /// Keeps what was drawn. A failure says so and closes anyway: the capture itself is in the Library.
     func close() {
         Task {
             do {
@@ -168,7 +168,7 @@ private struct AreaToolbar: View {
             Divider().frame(height: 18)
             SymbolButton("Open in Editor", symbol: "macwindow",
                          help: "Moves what you drew to the editor window, for backgrounds, resizing and sharing.", action: edit)
-            SymbolButton("Close (Esc)", symbol: "xmark", help: "Closes without copying. The capture and what you drew stay in History.",
+            SymbolButton("Close (Esc)", symbol: "xmark", help: "Closes without copying. The capture and what you drew stay in the Library.",
                          action: close)
             SymbolButton("Copy (⌘C)", symbol: "doc.on.doc", help: "Copies the picture with what you drew and closes.") { c.save() }
             Button("Done") { c.save() }

@@ -252,8 +252,8 @@ final class QuickAccessCard: NSObject {
                 self.whenWritten {
                     // Not a second copy of a capture already saved after capture.
                     if Prefs[Pref.quickAccessAutoCloseSaves] {
-                        let url = self.model.item.url
-                        _ = Storage.savedCopy(of: url) ?? (try? Storage.save(url))
+                        let item = self.model.item
+                        _ = Storage.savedCopy(of: item) ?? (try? Storage.save(item))
                     }
                     self.owner.dismiss(self)
                 }

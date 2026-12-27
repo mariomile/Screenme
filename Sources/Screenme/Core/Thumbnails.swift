@@ -12,13 +12,13 @@ final class Thumbnail {
     }
 }
 
-/// Previews for Quick Access, History and pins, made off the main thread. Images go through ImageIO,
+/// Previews for Quick Access, the Library and pins, made off the main thread. Images go through ImageIO,
 /// which decodes straight to the asked size; videos use a frame near the start.
 enum Thumbnails {
     /// Keyed by path, modification date and size: an edited file misses and gets a fresh preview.
     private static let cache: NSCache<NSString, Thumbnail> = {
         let cache = NSCache<NSString, Thumbnail>()
-        cache.countLimit = 600
+        cache.totalCostLimit = 96 * 1024 * 1024
         return cache
     }()
 
@@ -38,18 +38,23 @@ enum Thumbnails {
         case .image, .gif: result = decodeImage(at: item.url, maxPixelSize: maxPixelSize).map { Thumbnail(image: $0, duration: nil) }
         case .video: result = await videoFrame(item.url, maxPixelSize: maxPixelSize)
         }
-        if let key, let result, !Task.isCancelled { cache.setObject(result, forKey: key) }
+        if let key, let result, !Task.isCancelled { cache.setObject(result, forKey: key, cost: result.image.bytesPerRow * result.image.height) }
         return result
     }
 
     /// Height over width of an image capture, read from the file header. 0.65 for videos and when unknown.
     static func aspectRatio(of item: CaptureItem) -> CGFloat {
-        guard item.kind != .video,
-              let source = CGImageSourceCreateWithURL(item.url as CFURL, nil),
+        guard item.kind != .video, let size = pixelSize(of: item.url) else { return 0.65 }
+        return size.height / size.width
+    }
+
+    /// The size of an image file, read from its header.
+    static func pixelSize(of url: URL) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
-              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat, width > 0 else { return 0.65 }
-        return height / width
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
     }
 
     /// The first picture in an image file, its longest side at most `maxPixelSize` (nil keeps the original size).
@@ -70,14 +75,16 @@ enum Thumbnails {
         return "\(url.path)|\(modified)|\(maxPixelSize)" as NSString
     }
 
-    /// A frame 0.3 s in (past the first, often blank, frame) when the video is longer than a second.
+    /// The moment a recording's preview shows: 0.3 s in, past the first, often blank, frame, when it is longer than a second.
+    static func frameTime(duration: TimeInterval) -> TimeInterval { duration > 1 ? 0.3 : 0 }
+
     private static func videoFrame(_ url: URL, maxPixelSize: Int?) async -> Thumbnail? {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         if let maxPixelSize { generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize) }
         let seconds = (try? await asset.load(.duration).seconds) ?? 0
-        let time = CMTime(seconds: seconds > 1 ? 0.3 : 0, preferredTimescale: 600)
+        let time = CMTime(seconds: frameTime(duration: seconds), preferredTimescale: 600)
         guard let (image, _) = try? await generator.image(at: time) else { return nil }
         return Thumbnail(image: image, duration: seconds.isFinite && seconds > 0 ? seconds : nil)
     }

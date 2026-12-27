@@ -23,7 +23,7 @@ enum AnnotationEditor {
 
     /// Opens the window on a document already being edited, with its drawings and undo history (`AreaMarkup`).
     static func open(_ controller: EditorController) {
-        // The same capture may have been opened from History meanwhile: the document being drawn on is the one to keep.
+        // The same capture may have been opened from the Library meanwhile: the document being drawn on is the one to keep.
         WindowPresenter.shared.close(windowID(for: controller.item))
         let id = controller.item.id
         editors[id] = EditorWindow(controller: controller) { editors[id] = nil }

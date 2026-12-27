@@ -11,8 +11,9 @@ class ScreenmeUITestCase: XCTestCase {
     private var existingCaptures: Set<String> = []
     private var cleanup: [URL] = []
 
-    static let captures = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Screenme/Captures", isDirectory: true)
+    /// The app's data folder for this run: the user's captures are never read or changed.
+    static let dataFolder = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenmeUITestsData", isDirectory: true)
+    static let captures = dataFolder.appendingPathComponent("Captures", isDirectory: true)
     /// The save folder for this run, so Save never writes into the user's real folder.
     static let saveFolder = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenmeUITestsSaved", isDirectory: true)
 
@@ -41,7 +42,7 @@ class ScreenmeUITestCase: XCTestCase {
 
     func launch() {
         app = XCUIApplication()
-        app.launchArguments = ["-ScreenmeDefaultsSuite", defaultsSuite] + prefs.flatMap { ["-\($0.key)", $0.value] }
+        app.launchArguments = ["-ScreenmeDefaultsSuite", defaultsSuite, "-ScreenmeDataFolder", Self.dataFolder.path] + prefs.flatMap { ["-\($0.key)", $0.value] }
         app.launch()
         XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10), "the menu bar icon should appear")
     }
@@ -50,6 +51,7 @@ class ScreenmeUITestCase: XCTestCase {
         app?.terminate()
         for url in newCaptures() + cleanup { try? FileManager.default.removeItem(at: url) }
         try? FileManager.default.removeItem(at: Self.saveFolder)
+        try? FileManager.default.removeItem(at: Self.dataFolder)
         UserDefaults(suiteName: defaultsSuite)?.removePersistentDomain(forName: defaultsSuite)
     }
 
@@ -124,6 +126,14 @@ class ScreenmeUITestCase: XCTestCase {
     func assertSize(_ size: CGSize, _ expected: CGSize, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(size.width, expected.width, accuracy: 2, file: file, line: line)
         XCTAssertEqual(size.height, expected.height, accuracy: 2, file: file, line: line)
+    }
+
+    /// Keeps a picture in the test results, also when the test passes.
+    func keep(_ screenshot: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Waits for a Screenme window whose title matches.

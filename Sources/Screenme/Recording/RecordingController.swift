@@ -133,6 +133,7 @@ final class RecordingController {
                 CaptureCoordinator.shared.report(error)
             }
         }
+        item.source = context.source
         CaptureContexts.record(context, for: item.url)
         if item.kind == .video, let events { RecordingEvents.record(events, for: item.url) }
         return item

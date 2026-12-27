@@ -104,7 +104,7 @@ enum Pref {
     static let ocrDetectQR = PrefKey(name: "ocrDetectQR", defaultValue: true)
     static let ocrLanguage = PrefKey(name: "ocrLanguage", defaultValue: "") // "" = detect automatically
 
-    // History
+    // Library
     static let historyDays = PrefKey(name: "historyDays", defaultValue: 30) // 0 = keep forever
 
     // Onboarding

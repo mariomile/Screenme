@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// What the user can do with a finished capture, from Quick Access, History, pins and the editors.
+/// What the user can do with a finished capture, from Quick Access, the Library, pins and the editors.
 /// Every surface takes its titles, symbols, availability and confirmation toasts from here.
 enum CaptureAction: CaseIterable {
     case copy, copyForAI, reportForAI, copyMarkdown, copyPath, save, saveAs, reveal, share, uploadLink, edit, pin, trash
@@ -40,7 +40,7 @@ enum CaptureAction: CaseIterable {
         case .uploadLink: return "Uploads the \(noun) to your own S3-compatible bucket (Settings > Upload) and copies a public link." + (kind == .image ? Self.hidingNote : "")
         case .edit: return kind == .image ? "Opens the editor: arrows, text, blur, highlights, crop and backgrounds." : "Opens the video editor: trim, mute, and export as video or GIF."
         case .pin: return "Keeps the image floating above all windows, as a reference while you work."
-        case .trash: return "Moves the file to the Trash and removes it from History."
+        case .trash: return "Moves the file to the Trash and removes it from the Library."
         }
     }
 
@@ -105,19 +105,19 @@ enum CaptureAction: CaseIterable {
             guard await AIReporter.make(item) else { return false }
             confirm()
         case .copyMarkdown:
-            // The link points at the copy in the save folder: the capture itself may be pruned from History.
-            guard let saved = Storage.savedCopy(of: item.url) ?? (try? Storage.save(item.url)) else { return failed() }
+            // The link points at the copy in the save folder: the capture itself may be pruned from the Library.
+            guard let saved = Storage.savedCopy(of: item) ?? (try? Storage.save(item)) else { return failed() }
             Clipboard.copyText(Self.markdownImage(for: saved))
             confirm()
         case .copyPath:
-            Clipboard.copyText((Storage.savedCopy(of: item.url) ?? item.url).path)
+            Clipboard.copyText((Storage.savedCopy(of: item) ?? item.url).path)
             confirm()
         case .save:
-            guard let saved = try? Storage.save(item.url) else { return failed() }
+            guard let saved = try? Storage.save(item) else { return failed() }
             confirm(savedTo: saved)
         case .saveAs:
             do {
-                guard let saved = try await Storage.saveAs(item.url, suggestedName: item.url.lastPathComponent) else { return false }
+                guard let saved = try await Storage.saveAs(item.url, suggestedName: item.fileName) else { return false }
                 confirm(savedTo: saved)
             } catch {
                 return failed()
@@ -125,7 +125,7 @@ enum CaptureAction: CaseIterable {
         case .reveal:
             NSWorkspace.shared.activateFileViewerSelecting([item.url])
         case .share:
-            Share.show(item.url)
+            Share.show(item.outgoingFile())
         case .uploadLink:
             let settings: UploadSettings
             do {
@@ -157,6 +157,30 @@ enum CaptureAction: CaseIterable {
             confirm()
         }
         return true
+    }
+
+    /// What can be done with several captures at once.
+    static let together: [CaptureAction] = [.copy, .save, .reveal, .trash]
+
+    /// Runs one of `together` on all of `items`, confirmed once.
+    @MainActor
+    func performTogether(_ items: [CaptureItem], in history: CaptureHistory) {
+        switch self {
+        case .copy:
+            Clipboard.copyFiles(items.map { $0.outgoingFile() })
+            confirm()
+        case .save:
+            let saved = items.compactMap { try? Storage.save($0) }
+            guard saved.count == items.count else { return Feedback.failure("Could not save") }
+            confirm(savedTo: saved.first)
+        case .reveal:
+            NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
+        case .trash:
+            items.forEach(history.trash)
+            confirm()
+        case .copyForAI, .reportForAI, .copyMarkdown, .copyPath, .saveAs, .share, .uploadLink, .edit, .pin:
+            assertionFailure("\(self) takes one capture")
+        }
     }
 
     /// The one toast for this action, for code that did the work its own way (the editors).
@@ -217,7 +241,7 @@ enum CaptureAction: CaseIterable {
                           perform: @escaping (CaptureAction) -> Void) -> [NSMenuItem] {
         actions.filter { $0.isAvailable(for: item.kind) }.map { action in
             if action == .share, !Prefs[Pref.hideSensitiveWhenSharing] {
-                return NSSharingServicePicker(items: [item.url]).standardShareMenuItem
+                return NSSharingServicePicker(items: [item.outgoingFile()]).standardShareMenuItem
             }
             let entry = NSMenuItem(title: action.title(for: item.kind), symbol: action.symbol(for: item.kind),
                                    toolTip: action.help(for: item.kind)) { perform(action) }
@@ -231,10 +255,12 @@ enum CaptureAction: CaseIterable {
 }
 
 /// Before & After: two screenshots in one image labelled Before and After, from a Quick Access card (with the
-/// previous screenshot) or from two selected in History.
+/// previous screenshot) or from two selected in the Library.
 enum BeforeAfter {
     static let title = "Before & After"
     static let symbol = "rectangle.split.2x1"
+    /// What it does to two selected captures.
+    static let help = "Puts the two selected screenshots in one image labelled Before (the older) and After, and opens it in the editor. Good for a fix, a bug report or feedback."
 }
 
 extension NSMenuItem {

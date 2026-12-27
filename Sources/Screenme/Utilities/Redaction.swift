@@ -53,9 +53,11 @@ enum Redaction {
     }
 
     /// A temporary copy named like `original`, in its format, holding `image` (`TemporaryCopies`): sharing the same
-    /// capture again overwrites it.
+    /// capture again overwrites it. An original that is itself such a copy, in its capture's own folder, is overwritten
+    /// in place: two captures may have the same name, and the unredacted copy must not stay behind.
     static func write(_ image: CGImage, like original: URL, scale: CGFloat) -> URL? {
-        Storage.encoded(image, as: ImageFormat(of: original), scale: scale).flatMap { TemporaryCopies.write($0, named: original.lastPathComponent) }
+        Storage.encoded(image, as: ImageFormat(of: original), scale: scale)
+            .flatMap { TemporaryCopies.write($0, named: original.lastPathComponent, in: TemporaryCopies.home(of: original)) }
     }
 
     /// A redacted temporary copy of the image file, for sharing. Nil when there is nothing to hide, or the file is a

@@ -11,6 +11,9 @@ struct CaptureContext: Equatable {
     /// One line per annotation note, naming what it points at: "Marker 2: make this bold".
     var notes: [String] = []
 
+    /// What the Library keeps of it.
+    var source: CaptureSource? { app.map { CaptureSource(app: $0, bundleID: bundleID, window: window?.isEmpty == false ? window : nil) } }
+
     /// The text that goes on the clipboard next to the image.
     func prompt(path: String, pixelSize: CGSize, text: String) -> String {
         var lines = ["Screenshot: \(path) (\(Int(pixelSize.width))×\(Int(pixelSize.height)) px)"]

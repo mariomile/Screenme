@@ -132,6 +132,20 @@ Measured on 2026-12-26, both builds one after the other with the same steps, loa
 
 Within the 10% allowed.
 
+### After stage 2
+
+Measured on 2026-12-27, both builds in turn with the same steps on an empty Library, load 3. Medians of four restarts:
+
+| | Before (`021c687`) | Stage 2 |
+|---|---|---|
+| Launch, until it answers a command | 459 ms | 482 ms |
+| Memory after 30 s idle | 83 MB | 82 MB |
+| First capture | 122 ms | 116 ms |
+| Next captures | 105 ms | 114 ms |
+| Memory 30 s after four captures | 84 MB | 83 MB |
+
+Within the 10% allowed. With 434 captures already read the numbers are the same. Reading them the first time took about five and a half minutes in the background, with a peak of 611 MB.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.
