@@ -188,6 +188,20 @@ Measured on 2026-12-27, the same way.
 
 Within the 10% allowed. With an editor open on a two minute recording with a camera, 380 to 515 MB; exporting it at full size and 60 fps takes 27 s.
 
+### After stage 6
+
+Measured on 2026-12-28, the same way.
+
+| | Before (stage 5) | Stage 6 |
+|---|---|---|
+| Launch, until it answers a command | 347 ms (327 to 490) | 366 ms (365 to 369) |
+| Memory after 30 s idle | 49 MB (49 to 58) | 51 MB (49 to 60) |
+| First capture | 155 ms (151 to 165) | 161 ms (153 to 191) |
+| Next captures | 109 ms (99 to 137) | 107 ms (93 to 136) |
+| Memory 30 s after four captures | 53 MB (51 to 60) | 53 MB (51 to 64) |
+
+Within the 10% allowed.
+
 ## Left out
 
 - **Comments, likes and view counts on the share page.** They need a server and sign-in. The page is a file in the bucket.

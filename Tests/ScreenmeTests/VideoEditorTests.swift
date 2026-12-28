@@ -83,6 +83,34 @@ final class VideoEditorTests: XCTestCase {
         model.teardown()
     }
 
+    /// A word cut from the script leaves the video and its caption, and undo brings both back.
+    func testCuttingAWordTakesItsFootageAndItsCaption() async throws {
+        let first = try await open()
+        first.splitClip(at: 2)
+        first.teardown()
+        let file = folder.appendingPathComponent("edit.json")
+        var edits = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        edits["subtitleWords"] = [["text": "Ciao", "start": 0.2, "end": 1.2], ["text": " ehm", "start": 1.2, "end": 1.6],
+                                  ["text": " Mario", "start": 1.6, "end": 2.6]]
+        edits["subtitleCues"] = [["id": UUID().uuidString, "text": "Ciao ehm Mario", "start": 0.2, "end": 2.6]]
+        try JSONSerialization.data(withJSONObject: edits).write(to: file)
+
+        let model = try await open()
+        let length = model.duration
+        model.cutTranscriptWords(in: 1...1)
+        XCTAssertEqual(model.duration, length - 0.4, accuracy: 0.02)
+        XCTAssertFalse(model.transcriptWordSurvives(1))
+        // Said without a pause, the word touches both clips: the script still strikes it out.
+        XCTAssertEqual(model.transcriptWordSpans.map(\.index), [0, 2])
+        XCTAssertTrue(model.transcriptWordSurvives(0) && model.transcriptWordSurvives(2))
+        XCTAssertEqual(model.subtitleCues.map(\.text), ["Ciao Mario"])
+
+        model.undo()
+        XCTAssertEqual(model.duration, length, accuracy: 0.02)
+        XCTAssertEqual(model.subtitleCues.map(\.text), ["Ciao ehm Mario"])
+        model.teardown()
+    }
+
     /// Pixelate hides something: the frame it was added on, which can be a little older than the playhead, must hide it too.
     func testPixelateCoversTheFrameItWasAddedOn() async throws {
         let model = try await open()
