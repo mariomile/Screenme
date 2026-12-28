@@ -75,6 +75,17 @@ extension EditorController {
         }
     }
 
+    /// Copies the text in the picture as it looks now, so what was hidden or cropped away stays out. With text found it
+    /// finishes like the other copies when the host says so; without, the user stays.
+    func copyText() {
+        canvas?.finishTextEditing()
+        guard let image = EditorRenderer.flatten(state: state, source: source, opaque: false) else { return Self.couldNotDraw() }
+        Task {
+            guard await CaptureAction.copyText(in: image), host?.copyFinishes == true else { return }
+            saveAndFinish(copied: true)
+        }
+    }
+
     /// The notes on annotations, in drawing order, each naming what it points at for an AI reading the image.
     var notes: [String] {
         var counter = 0

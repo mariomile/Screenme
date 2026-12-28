@@ -133,7 +133,7 @@ final class CardInputView: NSView, NSDraggingSource {
             })
         }
         let sections = [
-            CaptureAction.menuItems([.copy, .copyForAI, .reportForAI, .copyMarkdown, .copyPath, .save, .saveAs, .reveal, .share, .uploadLink],
+            CaptureAction.menuItems([.copy, .copyForAI, .reportForAI, .copyText, .copyMarkdown, .copyPath, .save, .saveAs, .reveal, .share, .uploadLink],
                                     for: item, perform: perform),
             editing,
             CaptureAction.menuItems([.trash], for: item, perform: perform),

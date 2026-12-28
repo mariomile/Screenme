@@ -13,15 +13,14 @@ final class QuickAccessStackTests: XCTestCase {
 
     override func tearDown() async throws {
         // Tucked cards go at once, so no slide-out reaches into the next test.
-        if let screen = NSScreen.main {
-            QuickAccess.shared.setTucked(true, on: screen)
-            QuickAccess.shared.clear(screen)
-        }
+        let screen = NSScreen.underMouse
+        QuickAccess.shared.setTucked(true, on: screen)
+        QuickAccess.shared.clear(screen)
         try FileManager.default.removeItem(at: folder)
     }
 
     func testTuckedCardsComeBack() async throws {
-        let screen = try XCTUnwrap(NSScreen.main)
+        let screen = NSScreen.underMouse
         for index in 0..<3 { show(index, on: screen) }
         try await settle { self.cards(on: screen) == 3 }
 
@@ -33,7 +32,7 @@ final class QuickAccessStackTests: XCTestCase {
     }
 
     func testANewCaptureBringsTheStackBackAndClearEmptiesATuckedOne() async throws {
-        let screen = try XCTUnwrap(NSScreen.main)
+        let screen = NSScreen.underMouse
         show(0, on: screen)
         QuickAccess.shared.setTucked(true, on: screen)
         try await settle { self.cards(on: screen) == 0 }

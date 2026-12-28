@@ -18,6 +18,29 @@ final class CopyActionsTests: PrefsSandboxTestCase {
                        "![Screenme 2026-10-21 at 10.00.00](/Users/me/Desktop/Screenme%202026-10-21%20at%2010.00.00.png)")
     }
 
+    @MainActor func testCopyTextCopiesTheTextInAnImageAndLeavesTheClipboardWhenThereIsNone() async throws {
+        func picture(_ text: String) throws -> CGImage {
+            try XCTUnwrap(CGImage.drawn(width: 800, height: 200, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) { context in
+                context.setFillColor(.white)
+                context.fill(CGRect(x: 0, y: 0, width: 800, height: 200))
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                text.draw(at: CGPoint(x: 40, y: 70), withAttributes: [.font: NSFont.systemFont(ofSize: 48), .foregroundColor: NSColor.black])
+                NSGraphicsContext.current = nil
+            })
+        }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+
+        let found = await CaptureAction.copyText(in: try picture("Invoice total 42"), to: board)
+        XCTAssertTrue(found)
+        XCTAssertEqual(board.string(forType: .string), "Invoice total 42")
+
+        let none = await CaptureAction.copyText(in: try picture(""), to: board)
+        XCTAssertFalse(none)
+        XCTAssertEqual(board.string(forType: .string), "Invoice total 42")
+        XCTAssertFalse(CaptureAction.copyText.isAvailable(for: .video))
+    }
+
     func testMarkdownEncodesParenthesesSoTheLinkDoesNotEndEarly() {
         let url = URL(fileURLWithPath: "/tmp/shot (1).gif")
         XCTAssertEqual(CaptureAction.markdownImage(for: url), "![shot (1)](/tmp/shot%20%281%29.gif)")

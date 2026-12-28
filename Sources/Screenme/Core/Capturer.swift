@@ -163,8 +163,7 @@ enum Clipboard {
         board.writeObjects(urls.map { $0 as NSURL })
     }
 
-    static func copyText(_ text: String) {
-        let board = NSPasteboard.general
+    static func copyText(_ text: String, to board: NSPasteboard = .general) {
         board.clearContents()
         board.setString(text, forType: .string)
     }

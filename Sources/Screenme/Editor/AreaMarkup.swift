@@ -165,6 +165,9 @@ private struct AreaToolbar: View {
                      action: close) { Image(systemName: "xmark") }
             DockDivider()
         } extra: {
+            ToolTile(CaptureAction.copyText.shortTitle(for: .image), help: CaptureAction.copyText.tooltip(for: .image), action: c.copyText) {
+                Image(systemName: CaptureAction.copyText.symbol(for: .image))
+            }
             ToolTile("Editor", help: Tooltip.text("Open in Editor", "Moves what you drew to the editor window, for its look, resizing and sharing."),
                      action: edit) { Image(systemName: "macwindow") }
             Button { c.save() } label: {
@@ -180,7 +183,7 @@ private struct AreaToolbar: View {
             .help(title: "Copy (Return or ⌘C)", "Copies the picture with what you drew and closes.")
         }
         // Fixed: the bar is measured once, so options wider than this scroll instead of widening it past its clickable frame.
-        .frame(width: 860)
+        .frame(width: 912)
         // Room for the shadow and the edge of the glass.
         .padding(Space.s)
     }

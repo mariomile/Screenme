@@ -4,13 +4,14 @@ import SwiftUI
 /// What the user can do with a finished capture, from Quick Access, the Library, pins and the editors.
 /// Every surface takes its titles, symbols, availability and confirmation toasts from here.
 enum CaptureAction: CaseIterable {
-    case copy, copyForAI, reportForAI, copyMarkdown, copyPath, save, saveAs, reveal, share, uploadLink, edit, pin, trash
+    case copy, copyForAI, reportForAI, copyText, copyMarkdown, copyPath, save, saveAs, reveal, share, uploadLink, edit, pin, trash
 
     func title(for kind: CaptureItem.Kind) -> String {
         switch self {
         case .copy: "Copy"
         case .copyForAI: "Copy for AI"
         case .reportForAI: "Report for AI"
+        case .copyText: "Copy Text (OCR)"
         case .copyMarkdown: "Copy as Markdown"
         case .copyPath: "Copy Path"
         case .save: "Save"
@@ -27,6 +28,7 @@ enum CaptureAction: CaseIterable {
     /// One word, for a button with its name under the symbol.
     func shortTitle(for kind: CaptureItem.Kind) -> String {
         switch self {
+        case .copyText: "OCR"
         case .edit: "Edit"
         case .pin: "Pin"
         case .share: "Share"
@@ -41,6 +43,7 @@ enum CaptureAction: CaseIterable {
         case .copy: return "Puts the \(noun) on the clipboard, ready to paste into any app."
         case .copyForAI: return "Copies the image with its context for Claude, ChatGPT or Cursor: the app, window and page it came from, your notes on annotations and the text in it." + Self.hidingNote
         case .reportForAI: return "Turns the recording into a report an AI agent can act on: numbered keyframes with what you said, clicked, pressed and drew on each, a contact sheet of them all, and a prompt. Saved as a folder; the summary and the contact sheet are copied."
+        case .copyText: return "Reads the text in the image, and QR codes, and copies it."
         case .copyMarkdown: return "Saves the \(noun) to your save folder and copies a Markdown image link to it, for notes and docs."
         case .copyPath: return "Copies the file path of the \(noun), for scripts or the terminal."
         case .save: return "Saves a copy to your save folder (Settings > General)."
@@ -69,6 +72,7 @@ enum CaptureAction: CaseIterable {
         case .copy: "doc.on.doc"
         case .copyForAI: "sparkles"
         case .reportForAI: "doc.text.magnifyingglass"
+        case .copyText: "text.viewfinder"
         case .copyMarkdown: "doc.text"
         case .copyPath: "link"
         case .save: "square.and.arrow.down"
@@ -84,11 +88,11 @@ enum CaptureAction: CaseIterable {
 
     /// Images open in the annotation editor and videos in the video editor. GIFs have no editor:
     /// AVFoundation cannot read them and the annotation editor would flatten the animation.
-    /// Only images pin or go to Copy for AI. A Markdown image link does not play a video. Report for AI needs a recording
+    /// Only images pin, give their text or go to Copy for AI. A Markdown image link does not play a video. Report for AI needs a recording
     /// with its sound, which a GIF does not have.
     func isAvailable(for kind: CaptureItem.Kind) -> Bool {
         switch self {
-        case .copyForAI: kind == .image
+        case .copyForAI, .copyText: kind == .image
         case .reportForAI: kind == .video
         case .copyMarkdown: kind != .video
         case .edit: kind != .gif
@@ -114,6 +118,12 @@ enum CaptureAction: CaseIterable {
         case .reportForAI:
             guard await AIReporter.make(item) else { return false }
             confirm()
+        case .copyText:
+            guard let source = ImageSource.load(url: item.url) else {
+                Feedback.failure("Could not read the image")
+                return false
+            }
+            return await Self.copyText(in: source.image)
         case .copyMarkdown:
             // The link points at the copy in the save folder: the capture itself may be pruned from the Library.
             guard let saved = Storage.savedCopy(of: item) ?? (try? Storage.save(item)) else { return failed() }
@@ -169,6 +179,29 @@ enum CaptureAction: CaseIterable {
         return true
     }
 
+    /// Copies the text in `image` and says so. False, with a toast, when there is none: the clipboard stays as it was.
+    @MainActor
+    static func copyText(in image: CGImage, to board: NSPasteboard = .general) async -> Bool {
+        // The first read after an install can take half a minute, while macOS prepares its model. The result's toast replaces this one.
+        let waiting = Task {
+            try await Task.sleep(for: .milliseconds(400))
+            Toast.show("Reading the text", symbol: "text.viewfinder", duration: 60)
+        }
+        let text = try? await TextRecognizer.recognize(image)
+        waiting.cancel()
+        guard let text else {
+            Feedback.failure("Could not read the text")
+            return false
+        }
+        guard !text.isEmpty else {
+            Toast.show("No text found", symbol: "text.viewfinder")
+            return false
+        }
+        Clipboard.copyText(text, to: board)
+        copyText.confirm()
+        return true
+    }
+
     /// What can be done with several captures at once.
     static let together: [CaptureAction] = [.copy, .save, .reveal, .trash]
 
@@ -188,7 +221,7 @@ enum CaptureAction: CaseIterable {
         case .trash:
             items.forEach(history.trash)
             confirm()
-        case .copyForAI, .reportForAI, .copyMarkdown, .copyPath, .saveAs, .share, .uploadLink, .edit, .pin:
+        case .copyForAI, .reportForAI, .copyText, .copyMarkdown, .copyPath, .saveAs, .share, .uploadLink, .edit, .pin:
             assertionFailure("\(self) takes one capture")
         }
     }
@@ -203,6 +236,8 @@ enum CaptureAction: CaseIterable {
             Toast.show(hidden > 0 ? "Copied for AI, \(Self.hiddenItems(hidden)) hidden" : "Copied for AI", symbol: "sparkles")
         case .reportForAI:
             Toast.show("Report for AI copied", symbol: "doc.text.magnifyingglass")
+        case .copyText:
+            Toast.show("Text copied", symbol: "text.viewfinder")
         case .copyMarkdown:
             Toast.show("Markdown copied", symbol: "doc.text.fill")
         case .copyPath:
