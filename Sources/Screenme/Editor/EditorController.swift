@@ -58,6 +58,9 @@ final class EditorController: ObservableObject {
     /// The document came back from the capture's edit sidecar: the annotations saved with Done are live again.
     let reopened: Bool
 
+    /// The tool used last in each group of the toolbar.
+    private var lastPicked: [ToolGroup: ToolChoice] = [:]
+
     /// `saved` is the document from the capture's edit sidecar, drawn over `source`, the pixels as captured.
     init(item: CaptureItem, source: ImageSource, saved: EditState? = nil, file: Task<URL, Error>? = nil) {
         self.item = item
@@ -184,7 +187,21 @@ final class EditorController: ObservableObject {
     /// A tool the user picked, from a toolbar or its letter: the drawing over an area capture starts on the last one.
     func pick(_ choice: ToolChoice) {
         if case .draw(let kind) = choice { Prefs[Pref.editorLastTool] = kind }
+        if let group = ToolGroup.allCases.first(where: { $0.tools.contains(choice) }) { lastPicked[group] = choice }
         choose(choice)
+    }
+
+    /// A button of the toolbar: the tool of its group used last, or the first one. The one in use stays.
+    func pick(_ group: ToolGroup) {
+        let tools = group.visibleTools
+        guard !tools.contains(mode.choice), let tool = tool(for: group) else { return focusCanvas() }
+        pick(tool)
+    }
+
+    /// The tool a toolbar button picks.
+    func tool(for group: ToolGroup) -> ToolChoice? {
+        let tools = group.visibleTools
+        return tools.first { $0 == mode.choice } ?? tools.first { $0 == lastPicked[group] } ?? tools.first
     }
 
     /// Gives the keyboard back to the canvas after a control, so Delete, Esc, Return,

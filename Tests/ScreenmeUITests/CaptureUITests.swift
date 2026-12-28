@@ -37,18 +37,18 @@ final class CaptureUITests: ScreenmeUITestCase {
         NSPasteboard.general.clearContents()
 
         run("capture-previous-area")
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "the drawing toolbar should show")
+        let copy = app.buttons["Copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the drawing toolbar should show")
         waitForCaptures(2)
-        XCTAssertNil(NSPasteboard.general.availableType(from: [.png, .tiff]), "nothing is copied before Done")
+        XCTAssertNil(NSPasteboard.general.availableType(from: [.png, .tiff]), "nothing is copied before Copy")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(eventually { NSPasteboard.general.availableType(from: [.png, .tiff]) != nil })
-        XCTAssertTrue(eventually { !done.exists })
+        XCTAssertTrue(eventually { !copy.exists })
 
         run("capture-previous-area")
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(eventually { !done.exists })
+        XCTAssertTrue(eventually { !copy.exists })
         waitForCaptures(3)
     }
 

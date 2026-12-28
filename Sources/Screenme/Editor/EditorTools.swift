@@ -46,13 +46,13 @@ enum ToolKind: String, Codable, CaseIterable, Identifiable {
             Traits(title: "Text", key: "t", symbol: "textformat", shape: { .label(origin: $0, text: "") },
                    style: ToolStyle(color: DrawingColors.red, fontSize: 26), hasShadow: true, options: [.fontSize, .weight, .backdrop])
         case .pen:
-            Traits(title: "Pen", key: "p", symbol: "pencil.tip", shape: Self.stroke,
+            Traits(title: "Pen", key: "p", symbol: "scribble", shape: Self.stroke,
                    sizes: [2, 4, 7], hasShadow: true)
         case .highlighter:
             Traits(title: "Highlighter", key: "h", symbol: "highlighter", shape: Self.stroke,
                    style: ToolStyle(color: DrawingColors.yellow, opacity: 0.85), sizes: [14, 22, 34], options: [.opacity(0.2...1)])
         case .counter:
-            Traits(title: "Counter", key: "n", symbol: "1.circle", shape: { .marker($0) },
+            Traits(title: "Number", key: "n", symbol: "1.circle", shape: { .marker($0) },
                    style: ToolStyle(color: DrawingColors.red, shadow: true), sizes: [24, 32, 44], hasShadow: true)
         case .pixelate:
             Traits(title: "Pixelate", key: "x", symbol: "squareshape.split.3x3", shape: Self.box,
@@ -100,6 +100,14 @@ enum StyleOption: Hashable {
     case intensity(String)
     /// The document's spotlight dim.
     case dim
+
+    /// Behind the options bar's More button: a refinement, not a choice made on every mark.
+    var isRefinement: Bool {
+        switch self {
+        case .outline, .rounded, .opacity: true
+        default: false
+        }
+    }
 }
 
 // MARK: - Mode
@@ -127,23 +135,46 @@ enum Mode: Equatable {
     }
 }
 
-/// A toolbar button and its single-letter key: Select, an annotation kind, or Crop.
+/// A button of the drawing toolbar: one job, named, with the tools that do it. The options bar picks between them.
+enum ToolGroup: String, CaseIterable, Identifiable {
+    case select, arrow, shape, text, draw, number, hide, spotlight, crop
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    var tools: [ToolChoice] {
+        switch self {
+        case .select: [.select]
+        case .arrow: [.draw(.arrow)]
+        case .shape: [.draw(.rectangle), .draw(.ellipse), .draw(.line)]
+        case .text: [.draw(.text)]
+        case .draw: [.draw(.pen), .draw(.highlighter)]
+        case .number: [.draw(.counter)]
+        case .hide: [.draw(.pixelate), .draw(.blur)]
+        case .spotlight: [.draw(.spotlight)]
+        case .crop: [.crop]
+        }
+    }
+
+    /// Without the tools switched off in Settings.
+    var visibleTools: [ToolChoice] { tools.filter { Prefs[Pref.showsTool($0)] } }
+    static var visible: [ToolGroup] { allCases.filter { !$0.visibleTools.isEmpty } }
+
+    /// What it does, with the letter of each tool, shown when the pointer rests on it.
+    var tooltip: String {
+        let tools = visibleTools
+        guard tools.count > 1 else { return tools.first.map { Tooltip.text("\($0.title) (\($0.key.uppercased()))", $0.help) } ?? title }
+        return Tooltip.text(title, tools.map { "\($0.title) (\($0.key.uppercased())): \($0.help)" }.joined(separator: "\n"))
+    }
+}
+
+/// A tool and its single-letter key: Select, an annotation kind, or Crop.
 enum ToolChoice: Hashable, Identifiable {
     case select, draw(ToolKind), crop
 
-    /// Every tool, grouped and ordered as the toolbars show them.
-    static let groups: [[ToolChoice]] = [
-        [.select], [.draw(.arrow), .draw(.line), .draw(.rectangle), .draw(.ellipse)],
-        [.draw(.text), .draw(.pen), .draw(.highlighter), .draw(.counter)],
-        [.draw(.pixelate), .draw(.blur), .draw(.spotlight)], [.crop],
-    ]
-    static let all = groups.flatMap { $0 }
-
-    /// The groups without the tools switched off in Settings.
-    static var visibleGroups: [[ToolChoice]] {
-        groups.map { $0.filter { Prefs[Pref.showsTool($0)] } }.filter { !$0.isEmpty }
-    }
-    static var visible: [ToolChoice] { visibleGroups.flatMap { $0 } }
+    /// Every tool, in the order of the toolbar.
+    static let all = ToolGroup.allCases.flatMap(\.tools)
+    static var visible: [ToolChoice] { ToolGroup.visible.flatMap(\.visibleTools) }
 
     var id: Self { self }
 

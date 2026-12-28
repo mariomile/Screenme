@@ -105,6 +105,7 @@ private struct StyleControls: View {
     @ObservedObject var c: EditorController
     let kind: ToolKind
     let style: ToolStyle
+    @State private var showsMore = false
 
     private func bind<T>(_ keyPath: WritableKeyPath<ToolStyle, T>) -> Binding<T> {
         Binding(get: { style[keyPath: keyPath] }, set: { value in c.updateStyle { $0[keyPath: keyPath] = value } })
@@ -124,7 +125,11 @@ private struct StyleControls: View {
     private var showsSize: Bool { !traits.sizes.isEmpty && !style.filled }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
+            if let group = ToolGroup.visible.first(where: { $0.tools.contains(c.mode.choice) }), group.visibleTools.count > 1 {
+                ToolPicker(c: c, group: group)
+                if traits.hasColor || showsSize || !choices.isEmpty { divider }
+            }
             if traits.hasColor {
                 ColorSwatches(c: c, selected: style.color)
             }
@@ -132,16 +137,38 @@ private struct StyleControls: View {
                 divider
                 SizePicker(selection: bind(\.sizeIndex))
             }
-            if !traits.options.isEmpty {
+            if !choices.isEmpty {
                 if traits.hasColor { divider }
-                ForEach(traits.options, id: \.self) { option($0) }
+                ForEach(choices, id: \.self) { option($0) }
             }
-            if traits.hasShadow {
-                divider
-                toggle("Shadow", symbol: "shadow", isOn: bind(\.shadow))
+            if traits.hasShadow || !refinements.isEmpty {
+                SymbolButton("More options", symbol: "slider.horizontal.3", help: moreHelp) { showsMore.toggle() }
+                    .popover(isPresented: $showsMore, arrowEdge: .top) { more }
             }
         }
         .padding(.horizontal, 2)
+    }
+
+    private var choices: [StyleOption] { traits.options.filter { !$0.isRefinement } }
+    private var refinements: [StyleOption] { traits.options.filter(\.isRefinement) }
+
+    private var moreHelp: String {
+        let names = refinements.map { option in
+            switch option {
+            case .outline: "Outline"
+            case .rounded: "Rounded corners"
+            default: "Opacity"
+            }
+        } + (traits.hasShadow ? ["Shadow"] : [])
+        return names.formatted(.list(type: .and).locale(Locale(identifier: "en"))) + "."
+    }
+
+    private var more: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            ForEach(refinements, id: \.self) { option($0) }
+            if traits.hasShadow { toggle("Shadow", isOn: bind(\.shadow)) }
+        }
+        .padding(Space.xl)
     }
 
     @ViewBuilder
@@ -154,9 +181,13 @@ private struct StyleControls: View {
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
         case .outline:
-            toggle("Outline", symbol: "square.dashed", isOn: bind(\.outline))
+            toggle("Outline", isOn: bind(\.outline))
         case .dashed:
-            toggle("Dashed", symbol: "line.3.horizontal", isOn: bind(\.dashed))
+            Picker("Style", selection: bind(\.dashed)) {
+                Text("Solid").tag(false)
+                Text("Dashed").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
         case .fill:
             Picker("Fill", selection: bind(\.filled)) {
                 Text("Outline").tag(false)
@@ -164,7 +195,7 @@ private struct StyleControls: View {
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
         case .rounded:
-            toggle("Rounded", symbol: "rectangle.roundedtop", isOn: bind(\.rounded))
+            toggle("Rounded corners", isOn: bind(\.rounded))
         case .opacity(let range):
             HStack(spacing: 6) { caption("Opacity"); slider(\.opacity, in: range) }
         case .fontSize:
@@ -207,12 +238,29 @@ private struct StyleControls: View {
 
     private var divider: some View { Divider().frame(height: 22) }
 
-    private func toggle(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            Label(title, systemImage: symbol).labelStyle(.titleOnly)
+    private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn).toggleStyle(.checkbox)
+    }
+}
+
+/// Which tool of the group is in use: Pen or Highlighter, Pixelate or Blur, and the shapes, which show themselves.
+private struct ToolPicker: View {
+    @ObservedObject var c: EditorController
+    let group: ToolGroup
+
+    var body: some View {
+        Picker(group.title, selection: Binding(get: { c.mode.choice }, set: { c.pick($0) })) {
+            ForEach(group.visibleTools) { tool in
+                if group == .shape {
+                    Image(systemName: tool.symbol).accessibilityLabel(tool.title).tag(tool)
+                } else {
+                    Text(tool.title).tag(tool)
+                }
+            }
         }
-        .toggleStyle(.button)
-        .controlSize(.regular)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 
@@ -227,7 +275,7 @@ private struct SizePicker: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(width: 96)
+        .frame(width: 84)
     }
 }
 
@@ -236,7 +284,7 @@ private struct ColorSwatches: View {
     let selected: RGBA
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 4) {
             ForEach(Array(DrawingColors.presets.enumerated()), id: \.offset) { _, color in
                 Button {
                     c.updateStyle { $0.color = color }

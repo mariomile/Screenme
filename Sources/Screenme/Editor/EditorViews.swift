@@ -15,13 +15,13 @@ struct EditorRootView: View {
 
     private var showsLook: Bool { c.state.background.enabled }
     private var margins: NSEdgeInsets {
-        NSEdgeInsets(top: 0, left: 0, bottom: DrawingDock<EmptyView>.height + Space.xl, right: showsLook ? LookCard.width + Space.xl : 0)
+        NSEdgeInsets(top: 0, left: 0, bottom: DrawingDock<EmptyView, EmptyView>.height + Space.xl, right: showsLook ? LookCard.width + Space.xl : 0)
     }
 
     var body: some View {
         CanvasHost(controller: c, margins: margins)
             .overlay(alignment: .bottom) {
-                DrawingDock(c: c) { ZoomControls(c: c) }
+                DrawingDock(c: c) { EmptyView() } extra: { ZoomControls(c: c) }
                     .padding(.horizontal, Space.xl)
                     .padding(.bottom, Space.xl)
                     .padding(.trailing, showsLook ? LookCard.width + Space.xl : 0)
@@ -55,34 +55,39 @@ struct CanvasHost: NSViewRepresentable {
 // MARK: - Drawing dock
 
 /// The controls under the picture, in the editor window and over an area capture: the options of the tool in use,
-/// and the row of tools with undo and, at its end, what the place adds.
-struct DrawingDock<Extra: View>: View {
+/// and the row of tools with undo and, at its ends, what the place adds.
+struct DrawingDock<Leading: View, Extra: View>: View {
     @ObservedObject var c: EditorController
+    @ViewBuilder let leading: Leading
     @ViewBuilder let extra: Extra
 
-    static var rowHeight: CGFloat { 46 }
-    static var height: CGFloat { rowHeight * 2 + Space.m }
+    private static var optionsHeight: CGFloat { 46 }
+    private static var toolsHeight: CGFloat { ToolTile<EmptyView>.size.height + Space.s * 2 }
+    static var height: CGFloat { optionsHeight + Space.m + toolsHeight }
 
     var body: some View {
         VStack(spacing: Space.m) {
             OptionsBar(c: c)
-                .frame(height: Self.rowHeight)
-                .glassHUD(radius: Self.rowHeight / 2)
+                .frame(height: Self.optionsHeight)
+                .glassHUD(radius: Radius.card)
             HStack(spacing: Space.s) {
+                leading
                 ToolPalette(c: c)
-                separator
+                DockDivider()
                 UndoRedoButtons(c: c)
-                separator
+                DockDivider()
                 extra
             }
             .padding(.horizontal, Space.s)
-            .frame(height: Self.rowHeight)
+            .frame(height: Self.toolsHeight)
             .fixedSize(horizontal: true, vertical: false)
-            .glassHUD(radius: Self.rowHeight / 2)
+            .glassHUD(radius: Radius.card)
         }
     }
+}
 
-    private var separator: some View { Divider().frame(height: 18) }
+struct DockDivider: View {
+    var body: some View { Divider().frame(height: 26) }
 }
 
 struct UndoRedoButtons: View {
@@ -102,17 +107,47 @@ struct ToolPalette: View {
     @ObservedObject var c: EditorController
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            ForEach(Array(ToolChoice.visibleGroups.enumerated()), id: \.offset) { index, group in
-                if index > 0 { Divider().frame(height: 18) }
-                HStack(spacing: 0) {
-                    ForEach(group) { tool in
-                        SymbolButton("\(tool.title) (\(tool.key.uppercased()))", symbol: tool.symbol, help: tool.help,
-                                     style: .bar(active: c.mode.choice == tool)) { c.pick(tool) }
-                    }
+        HStack(spacing: 0) {
+            ForEach(ToolGroup.visible) { group in
+                ToolTile(group.title, help: group.tooltip, active: group.tools.contains(c.mode.choice)) { c.pick(group) } icon: {
+                    // Pixels or a drop say how it hides, not that it does.
+                    Image(systemName: group == .hide ? "eye.slash" : c.tool(for: group)?.symbol ?? "")
                 }
             }
         }
+    }
+}
+
+/// A button of the drawing toolbar: a symbol with its name under it.
+struct ToolTile<Icon: View>: View {
+    static var size: CGSize { CGSize(width: 52, height: 44) }
+
+    private let title: String
+    private let help: String
+    private let active: Bool
+    private let action: () -> Void
+    private let icon: Icon
+
+    init(_ title: String, help: String, active: Bool = false, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) {
+        self.title = title
+        self.help = help
+        self.active = active
+        self.action = action
+        self.icon = icon()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: Space.xxs) {
+                icon.font(.system(size: 15, weight: .medium)).frame(height: 20)
+                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).fixedSize()
+            }
+            .frame(width: Self.size.width, height: Self.size.height)
+        }
+        .buttonStyle(HUDButtonStyle(.tool(active: active)))
+        .help(help)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
