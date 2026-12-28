@@ -202,7 +202,7 @@ final class LibraryCollectionView: NSCollectionView, QLPreviewPanelDataSource, Q
         return [
             [NSMenuItem(title: "Quick Look", symbol: "eye", toolTip: "Shows it large, without opening it. Space does the same.") { [weak self] in self?.togglePreview() },
              NSMenuItem(title: "Rename", symbol: "character.cursor.ibeam", toolTip: "Gives it a name. Saved and dragged copies get it too.") { [weak model] in model?.startRenaming() }],
-            CaptureAction.menuItems([.copy, .copyForAI, .reportForAI, .copyMarkdown, .copyPath, .save, .saveAs, .reveal, .share, .uploadLink],
+            CaptureAction.menuItems([.copy, .copyForAI, .reportForAI, .copyText, .copyMarkdown, .copyPath, .save, .saveAs, .reveal, .share, .uploadLink],
                                     for: item, perform: perform),
             CaptureAction.menuItems([.edit, .pin], for: item, perform: perform),
             CaptureAction.menuItems([.trash], for: item, perform: perform),

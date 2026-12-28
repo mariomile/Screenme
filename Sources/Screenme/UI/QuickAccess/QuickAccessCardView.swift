@@ -41,7 +41,7 @@ final class CardModel: ObservableObject {
     }
 }
 
-/// The card's face: the preview, and on hover Copy and the hand-off to an agent over it, with Edit, Save, Pin and Share
+/// The card's face: the preview, and on hover Copy and the hand-off to an agent over it, with Edit, OCR, Save, Pin and Share
 /// named in a strip along the bottom.
 struct QuickAccessCardView: View {
     @ObservedObject var model: CardModel
@@ -113,7 +113,7 @@ struct QuickAccessCardView: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                ForEach([CaptureAction.edit, .save, .pin, .share].filter { $0.isAvailable(for: model.item.kind) }, id: \.self) { tile($0) }
+                ForEach([CaptureAction.edit, .copyText, .save, .pin, .share].filter { $0.isAvailable(for: model.item.kind) }, id: \.self) { tile($0) }
             }
             .frame(height: 40)
             .background(Palette.panel)

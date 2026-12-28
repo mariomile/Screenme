@@ -4,10 +4,10 @@ The work list for this checkout: one row per piece of work, in the order it will
 
 ## Last session
 **Date:** 2026-12-28 · **By:** Claude, for Mario
-**Branch:** clear-toolbars, from main; stages 7 and 8 wait on share-page and extras
-**Did:** the bar under an area capture and the Quick Access card have named buttons: nine jobs instead of thirteen tools, one Copy instead of Copy and Done, Close alone on the left, rarer options behind one button
-**Stopped at:** tried in the app with real presses, merged and installed
-**Next:** Mario tries it on his next screenshot; then stages 7 and 8 when Mario says go
+**Branch:** capture-ocr, from main; stages 7 and 8 wait on share-page and extras
+**Did:** OCR button in the bar under an area capture and on the Quick Access card: copies the text in the picture
+**Stopped at:** pressed in the app, the text reached the clipboard; merged and installed
+**Next:** Mario tries OCR on his next screenshot; then stages 7 and 8 when Mario says go
 
 ## Open
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
@@ -17,6 +17,7 @@ The work list for this checkout: one row per piece of work, in the order it will
 | 4 | Take over what Screendrop does better, keeping what Screenme does better | Mario wants Screendrop's level with our extras on top. Long run: on 2026-12-27 Mario asked to finish every stage without stopping to ask, test it, and report once at the end | doing | Claude | | docs/plans/screendrop-level.md, stages 1 to 6 merged; 7 on share-page, 8 on extras | Library: open it from the menu bar, search a word you remember from a screenshot, press Space, Return to rename. Editor: open a screenshot, tilt it and blur an edge in the look card, save the look, press Done. Video: double click a recording, split it, change speed, open Script, Export | 2026-12-27 |
 | 5 | Record for agent, like Loom: button in the recording bar, pick an element on screen, thumbnails of what was pointed at, visited links, a prompt split into tasks to review, Send to agent | Mario asked to integrate https://www.loom.com/share/7b38f40233934ed7bd995d043b83b228 | to try | Mario | | main, merged from record-for-agent | in the installed app: ⇧⌘5, pick the screen, For Agent, press the pointer button on the bar, point at things while you talk, stop, check the tasks, Send | 2026-12-26 |
 | 6 | Make the screenshot toolbar and the card's buttons understandable | Mario, 2026-12-28: he does not understand the toolbar and the buttons after a screenshot | to try | Mario | | main, merged from clear-toolbars | capture an area: every button has its name; draw, press Copy; hover the card that appears | 2026-12-28 |
+| 7 | OCR button after a screenshot, in the bar and on the card | Mario, 2026-12-28: the OCR was missing there | to try | Mario | | main, merged from capture-ocr | capture an area with text, press OCR, paste | 2026-12-28 |
 
 ## Closed
 | # | What | Why | Status | Who | Waits on | Where | Try | Updated |
