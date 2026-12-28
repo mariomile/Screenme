@@ -153,7 +153,7 @@ private final class DimmedView: NSView {
     }
 }
 
-/// The editor's own dock, with the ways out at the end of the tools.
+/// The editor's own dock, with the ways out at its ends: leaving on the left, the picture's next stop on the right.
 private struct AreaToolbar: View {
     @ObservedObject var c: EditorController
     let edit: () -> Void
@@ -161,17 +161,23 @@ private struct AreaToolbar: View {
 
     var body: some View {
         DrawingDock(c: c) {
-            HStack(spacing: 0) {
-                SymbolButton("Open in Editor", symbol: "macwindow",
-                             help: "Moves what you drew to the editor window, for its look, resizing and sharing.", style: .bar(), action: edit)
-                SymbolButton("Close (Esc)", symbol: "xmark", help: "Closes without copying. The capture and what you drew stay in the Library.",
-                             style: .bar(), action: close)
-                SymbolButton("Copy (⌘C)", symbol: "doc.on.doc", help: "Copies the picture with what you drew and closes.", style: .bar()) { c.save() }
+            ToolTile("Close", help: Tooltip.text("Close (Esc)", "Closes without copying. The capture and what you drew stay in the Library."),
+                     action: close) { Image(systemName: "xmark") }
+            DockDivider()
+        } extra: {
+            ToolTile("Editor", help: Tooltip.text("Open in Editor", "Moves what you drew to the editor window, for its look, resizing and sharing."),
+                     action: edit) { Image(systemName: "macwindow") }
+            Button { c.save() } label: {
+                HStack(spacing: Space.s) {
+                    Text("Copy").fontWeight(.semibold)
+                    Image(systemName: "return").font(.system(size: 11, weight: .semibold)).opacity(0.75).accessibilityHidden(true)
+                }
+                .padding(.horizontal, Space.xs)
             }
-            Button("Done") { c.save() }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .help(title: "Done (Return)", "Copies the picture with what you drew and closes.")
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .accessibilityLabel("Copy")
+            .help(title: "Copy (Return or ⌘C)", "Copies the picture with what you drew and closes.")
         }
         // Fixed: the bar is measured once, so options wider than this scroll instead of widening it past its clickable frame.
         .frame(width: 860)

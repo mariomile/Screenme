@@ -27,7 +27,7 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
                                  source: ImageSource(image: image, unit: 1))
         items = [AnnotationEditor.toolbarItem(.init("actions"), EditorActions(c: c))]
         let width = AnnotationEditor.minimumSize.width
-        let dock = NSHostingView(rootView: DrawingDock(c: c) { ZoomControls(c: c) }).fittingSize.width
+        let dock = NSHostingView(rootView: DrawingDock(c: c) { EmptyView() } extra: { ZoomControls(c: c) }).fittingSize.width
         XCTAssertLessThanOrEqual(dock, width - LookCard.width - 3 * Space.xl, "the tools fit beside the look card")
 
         // Invisible: the test needs AppKit's toolbar layout, not a window on the user's screen.
@@ -52,14 +52,15 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         XCTAssertTrue(visible.contains("actions"), "At \(width) points the toolbar hides Copy and Done")
     }
 
-    /// A tool switched off in Settings has no button in the tools (they show `visibleGroups`), and its letter does nothing.
+    /// A tool switched off in Settings has no button in the tools (they show `ToolGroup.visible`), and its letter does nothing.
     @MainActor
     func testAHiddenToolLeavesTheToolbarsAndItsKey() throws {
         XCTAssertEqual(Set(ToolChoice.all), Set([.select, .crop] + ToolKind.allCases.map { .draw($0) }))
         XCTAssertEqual(ToolChoice.visible, ToolChoice.all)
         for tool in [ToolChoice.draw(.blur), .crop] { Prefs[Pref.showsTool(tool)] = false }
         XCTAssertEqual(ToolChoice.visible, ToolChoice.all.filter { $0 != .draw(.blur) && $0 != .crop })
-        XCTAssertFalse(ToolChoice.visibleGroups.contains([]), "an empty group would leave a stray divider")
+        XCTAssertFalse(ToolGroup.visible.contains(.crop), "a group with no tools left has no button")
+        XCTAssertTrue(ToolGroup.visible.contains(.hide), "Pixelate is still there")
 
         let image = try XCTUnwrap(CGImage.drawn(width: 40, height: 30, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) { _ in })
         let c = EditorController(item: CaptureItem(url: URL(fileURLWithPath: "/tmp/editor-test.png"), kind: .image),
@@ -75,5 +76,11 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         try press("p")
         XCTAssertEqual(c.mode, .draw(.pen))
         XCTAssertEqual(Prefs[Pref.editorLastTool], .pen, "the next area capture starts on it")
+
+        // A button of the toolbar goes back to the tool of its group used last.
+        try press("h")
+        c.pick(ToolGroup.arrow)
+        c.pick(ToolGroup.draw)
+        XCTAssertEqual(c.mode, .draw(.highlighter))
     }
 }

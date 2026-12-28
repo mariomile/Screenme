@@ -41,7 +41,8 @@ final class CardModel: ObservableObject {
     }
 }
 
-/// The card's face: the preview, and on hover the hand-off to an agent, Copy, Close, Pin, Edit, Save and Share.
+/// The card's face: the preview, and on hover Copy and the hand-off to an agent over it, with Edit, Save, Pin and Share
+/// named in a strip along the bottom.
 struct QuickAccessCardView: View {
     @ObservedObject var model: CardModel
     let size: CGSize
@@ -96,53 +97,51 @@ struct QuickAccessCardView: View {
     }
 
     private var controls: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).allowsHitTesting(false)
-
-            VStack(spacing: Space.m) {
-                pill(.copyForAI)
-                pill(.reportForAI)
-                pill(.copy)
-            }
-
-            VStack {
-                HStack {
-                    SymbolButton("Close", symbol: "xmark", help: "Hides this card. The capture stays in the Library.", style: .circle) {
-                        card?.dismiss()
-                    }
-                    Spacer()
-                    circle(.pin)
+        VStack(spacing: 0) {
+            HStack {
+                SymbolButton("Close", symbol: "xmark", help: "Hides this card. The capture stays in the Library.", style: .circle) {
+                    card?.dismiss()
                 }
                 Spacer()
-                HStack {
-                    circle(.edit)
-                    Spacer()
-                    circle(.save)
-                    Spacer()
-                    circle(.share)
-                }
             }
-            .padding(8)
+            .padding(Space.m)
+            Spacer(minLength: 0)
+            HStack(spacing: Space.s) {
+                pill(.copy)
+                pill(.copyForAI, prominent: true)
+                pill(.reportForAI, prominent: true)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach([CaptureAction.edit, .save, .pin, .share].filter { $0.isAvailable(for: model.item.kind) }, id: \.self) { tile($0) }
+            }
+            .frame(height: 40)
+            .background(Palette.panel)
         }
+        // The picture stays in sight, dimmed enough for the buttons to stand out.
+        .background(Color.black.opacity(0.35).allowsHitTesting(false))
         .transition(.opacity)
     }
 
     @ViewBuilder
-    private func pill(_ action: CaptureAction) -> some View {
+    private func pill(_ action: CaptureAction, prominent: Bool = false) -> some View {
         if action.isAvailable(for: model.item.kind) {
-            Button { card?.perform(action) } label: {
-                Label(action.title(for: model.item.kind), systemImage: action.symbol(for: model.item.kind))
-            }
-            .buttonStyle(HUDButtonStyle(.pill))
-            .help(action.tooltip(for: model.item.kind))
+            Button(action.title(for: model.item.kind)) { card?.perform(action) }
+                .buttonStyle(HUDButtonStyle(.pill(prominent: prominent)))
+                .help(action.tooltip(for: model.item.kind))
         }
     }
 
-    @ViewBuilder
-    private func circle(_ action: CaptureAction) -> some View {
-        if action.isAvailable(for: model.item.kind) {
-            SymbolButton(action.title(for: model.item.kind), symbol: action.symbol(for: model.item.kind),
-                         help: action.help(for: model.item.kind), style: .circle) { card?.perform(action) }
+    private func tile(_ action: CaptureAction) -> some View {
+        Button { card?.perform(action) } label: {
+            VStack(spacing: Space.xxs) {
+                Image(systemName: action.symbol(for: model.item.kind)).font(.system(size: 13, weight: .medium)).frame(height: 16)
+                Text(action.shortTitle(for: model.item.kind)).font(.system(size: 10, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .buttonStyle(HUDButtonStyle(.tool()))
+        .help(action.tooltip(for: model.item.kind))
+        .accessibilityLabel(action.title(for: model.item.kind))
     }
 }

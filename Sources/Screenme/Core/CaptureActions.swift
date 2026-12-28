@@ -24,6 +24,16 @@ enum CaptureAction: CaseIterable {
         }
     }
 
+    /// One word, for a button with its name under the symbol.
+    func shortTitle(for kind: CaptureItem.Kind) -> String {
+        switch self {
+        case .edit: "Edit"
+        case .pin: "Pin"
+        case .share: "Share"
+        default: title(for: kind)
+        }
+    }
+
     /// What it does, shown when the pointer rests on it.
     func help(for kind: CaptureItem.Kind) -> String {
         let noun = kind == .image ? "image" : kind == .gif ? "GIF" : "video"

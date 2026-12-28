@@ -13,8 +13,10 @@ struct HUDButtonStyle: ButtonStyle {
         case tile(focused: Bool)
         /// Quick Access: a small circle over the preview.
         case circle
-        /// Quick Access: a capsule with a title.
-        case pill
+        /// Quick Access: a capsule with a title, in the accent color when `prominent`.
+        case pill(prominent: Bool = false)
+        /// Drawing toolbar and Quick Access: a symbol over its name, in the accent color when `active`.
+        case tool(active: Bool = false)
         /// Recording bars: a round symbol on the bar's glass, in the accent color when `active`.
         case bar(active: Bool = false)
     }
@@ -71,12 +73,21 @@ private struct HUDButtonBody: View {
                 .contentShape(Circle())
                 .onHover { hovering = $0 }
                 .animation(.hover, value: active)
-        case .pill:
+        case .tool(let active):
+            configuration.label
+                .foregroundStyle(active ? Palette.accent : enabled ? Palette.label : Palette.disabledLabel)
+                .background(RoundedRectangle(cornerRadius: Radius.thumbnail, style: .continuous)
+                    .fill(active ? Palette.accent.opacity(0.16) : configuration.isPressed ? Palette.selectedFill : hovering && enabled ? Palette.hoverFill : .clear))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .animation(.hover, value: active)
+        case .pill(let prominent):
             pressable(configuration.label
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Palette.label)
-                .frame(width: 122, height: 28)
-                .background(Palette.panel, in: Capsule())
+                .foregroundStyle(prominent ? Palette.onAccent : Palette.label)
+                .padding(.horizontal, Space.l)
+                .frame(height: 28)
+                .background(prominent ? Palette.accent : Palette.panel, in: Capsule())
                 .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.5)))
         }
     }
