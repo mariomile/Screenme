@@ -83,4 +83,40 @@ final class EditorToolbarTests: PrefsSandboxTestCase, NSToolbarDelegate {
         c.pick(ToolGroup.draw)
         XCTAssertEqual(c.mode, .draw(.highlighter))
     }
+
+    /// With a drawing tool chosen, the crosshair stays on the picture: over the buttons and outside it is the arrow.
+    @MainActor
+    func testTheDrawingCursorStaysOnThePicture() throws {
+        let image = try XCTUnwrap(CGImage.drawn(width: 400, height: 300, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) { _ in })
+        let c = EditorController(item: CaptureItem(url: URL(fileURLWithPath: "/tmp/editor-test.png"), kind: .image),
+                                 source: ImageSource(image: image, unit: 1))
+        let size = AnnotationEditor.minimumSize
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: EditorRootView(c: c))
+        window.layoutIfNeeded()
+        let canvas = try XCTUnwrap(c.canvas)
+        c.choose(.draw(.arrow))
+        defer { NSCursor.arrow.set() }
+
+        func move(to point: CGPoint) throws {
+            canvas.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                                     clickCount: 0, pressure: 0)))
+        }
+        let picture = CGPoint(x: size.width / 2, y: size.height * 0.6)
+        let buttons = CGPoint(x: size.width / 2, y: Space.xl + ToolTile<EmptyView>.size.height / 2 + Space.s)
+
+        try move(to: picture)
+        XCTAssertEqual(NSCursor.current, .crosshair)
+        try move(to: buttons)
+        XCTAssertEqual(NSCursor.current, .arrow)
+
+        try move(to: picture)
+        XCTAssertEqual(NSCursor.current, .crosshair)
+        canvas.mouseExited(with: try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                                      trackingNumber: 0, userData: nil)))
+        XCTAssertEqual(NSCursor.current, .arrow)
+    }
 }

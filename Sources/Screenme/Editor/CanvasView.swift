@@ -27,6 +27,9 @@ final class CanvasView: NSView {
     }
     private var gesture = Gesture.none
 
+    /// The cursor the canvas set last, while the pointer is over it.
+    private var shownCursor: NSCursor?
+
     private var textEditor: InlineTextEditor?
 
     private var unit: CGFloat { controller.unit }
@@ -230,7 +233,7 @@ final class CanvasView: NSView {
         let vp = convert(event.locationInWindow, from: nil)
         if spaceDown {
             gesture = .pan(startPan: viewport.pan, start: vp)
-            NSCursor.closedHand.set()
+            show(.closedHand)
             return
         }
         let dp = toDoc(vp)
@@ -314,13 +317,12 @@ final class CanvasView: NSView {
         case .edit(let drag):
             drag.ended(zoom: viewport.zoom, controller: controller)
             if drag.marquee != nil { needsDisplay = true }
-        case .pan:
-            refreshCursor()
         case .crop(let crop):
             crop.ended(controller: controller)
-        default:
+        case .none, .pan:
             break
         }
+        refreshCursor()
     }
 
     // MARK: Cursor
@@ -329,12 +331,14 @@ final class CanvasView: NSView {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
         addTrackingArea(NSTrackingArea(rect: .zero,
-                                       options: [.activeInKeyWindow, .mouseMoved, .cursorUpdate, .inVisibleRect],
+                                       options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
 
     override func mouseMoved(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
     override func cursorUpdate(with event: NSEvent) { updateCursor(at: convert(event.locationInWindow, from: nil)) }
+
+    override func mouseExited(with event: NSEvent) { releaseCursor() }
 
     func refreshCursor() {
         guard let window else { return }
@@ -348,27 +352,40 @@ final class CanvasView: NSView {
         return !hit.isDescendant(of: self)
     }
 
+    private func show(_ cursor: NSCursor) {
+        shownCursor = cursor
+        cursor.set()
+    }
+
+    /// Buttons set no cursor of their own, so the canvas takes its one away when the pointer leaves for them.
+    /// A control that already set one, like a text field, keeps it.
+    private func releaseCursor() {
+        if let shownCursor, NSCursor.current == shownCursor { NSCursor.arrow.set() }
+        shownCursor = nil
+    }
+
     private func updateCursor(at vp: CGPoint) {
-        guard bounds.contains(vp), !isCovered(at: vp) else { return }
-        if case .pan = gesture { NSCursor.closedHand.set(); return }
-        if spaceDown { NSCursor.openHand.set(); return }
+        guard bounds.contains(vp), !isCovered(at: vp) else { return releaseCursor() }
+        show(cursor(at: vp))
+    }
+
+    private func cursor(at vp: CGPoint) -> NSCursor {
+        if case .pan = gesture { return .closedHand }
+        if spaceDown { return .openHand }
         let dp = toDoc(vp)
 
         if let session = controller.mode.crop {
-            CropInteraction.cursor(at: vp, doc: dp, session: session, viewport: viewport).set()
-            return
+            return CropInteraction.cursor(at: vp, doc: dp, session: session, viewport: viewport)
         }
-        if let (_, handle) = handleHit(at: vp) {
-            handle.resizeCursor.set()
-            return
-        }
+        if let (_, handle) = handleHit(at: vp) { return handle.resizeCursor }
         switch controller.mode {
         case .select:
-            (topmostAnnotation(at: dp) != nil ? NSCursor.openHand : NSCursor.arrow).set()
+            return topmostAnnotation(at: dp) != nil ? .openHand : .arrow
         case .draw(.text):
-            NSCursor.iBeam.set()
+            return .iBeam
         case .draw, .crop:
-            if let hit = topmostAnnotation(at: dp), controller.selection.contains(hit.id) { NSCursor.openHand.set() } else { NSCursor.crosshair.set() }
+            if let hit = topmostAnnotation(at: dp), controller.selection.contains(hit.id) { return .openHand }
+            return .crosshair
         }
     }
 
